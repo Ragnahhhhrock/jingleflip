@@ -25,6 +25,7 @@
       ".lb .r{width:22px;color:var(--red)}.lb .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
       ".lb .s{font-variant-numeric:tabular-nums}" +
       ".lb .msg{text-align:center;font-size:12px;color:#6a564a;padding:6px 0}" +
+      ".pp30{display:block;margin:10px 0 0;text-align:center}.pp30 img{height:40px;width:auto;max-width:100%}" +
       ".lbForm{display:flex;gap:8px;margin:8px 0 4px}" +
       ".lbForm input{flex:1;min-width:0;height:44px;border-radius:999px;border:2px solid var(--pine);padding:0 14px;font:700 16px Nunito,sans-serif;color:#2B1A12;background:#fff;user-select:text;-webkit-user-select:text}" +
       ".lbForm button{height:44px;padding:0 16px;border:0;border-radius:999px;background:var(--pine);color:var(--snow);font:800 14px Nunito,sans-serif}" +
@@ -40,6 +41,9 @@
         '</span><span class="n">' + esc(r.name) + '</span><span class="s">' + fmt(r.score) + "</span></li>";
     }).join("") + "</ol>";
   }
+
+  var BADGE = '<a class="pp30" href="https://30products30days.com/?ref=badge" target="_blank" rel="noopener">' +
+    '<img src="https://30products30days.com/brand/logos/launch-badge.svg" alt="30 Products 30 Days" height="40"></a>';
 
   function box() { return document.getElementById("lbBox"); }
 
@@ -70,10 +74,10 @@
       css();
       var b = box();
       if (!b) return;
-      b.innerHTML = '<div class="lb"><h3>NORTH POLE TOP 10</h3><div class="msg">Loading…</div></div>';
+      b.innerHTML = '<div class="lb"><h3>NORTH POLE TOP 10</h3><div class="msg">Loading…</div></div>' + BADGE;
       fetchTop(10).then(function (d) {
-        if (box() === b) b.innerHTML = '<div class="lb"><h3>NORTH POLE TOP 10</h3>' + list(d.top) + "</div>";
-      }).catch(function () { b.innerHTML = ""; });
+        if (box() === b) b.innerHTML = '<div class="lb"><h3>NORTH POLE TOP 10</h3>' + list(d.top) + "</div>" + BADGE;
+      }).catch(function () { b.innerHTML = BADGE; });
     },
 
     over: function (result) {
