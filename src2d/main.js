@@ -49,6 +49,8 @@ function hiss(dur, vol, freq, delay = 0) { // band-limited noise burst
 const BELLS = [784, 659, 523, 392];
 let tid = "workshop", lastHit = 0;
 const SFX = {
+  // table carousel: soft sleigh-bell tick when a new table snaps to centre
+  flipTable: () => { tone(1320, 880, 0.07, "triangle", 0.05); tone(2640, 1760, 0.05, "sine", 0.025, 0.005); noise(0.012, 0.04); },
   // classic electromechanical pop bumper: solenoid thwack + bell ding
   bumper: () => {
     noise(0.035, 0.12); hiss(0.05, 0.09, 2600);
@@ -834,7 +836,7 @@ function buildPicker() {
     if (i === cur && sel === rows[i].id) { mark(i); return; }
     cur = i; sel = rows[i].id; try { localStorage.setItem(SEL_KEY, sel); } catch (e) {}
     window.jfTrack && jfTrack("table_select", { table: sel });
-    mark(i); try { navigator.vibrate && navigator.vibrate(6); } catch (e) {}
+    mark(i); SFX.flipTable(); try { navigator.vibrate && navigator.vibrate(6); } catch (e) {}
   };
   let raf = 0;
   trk.addEventListener("scroll", () => {
