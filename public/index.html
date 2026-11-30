@@ -13,12 +13,47 @@
 </script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#8E1B1B">
+<!-- Jingle Flip metadata: paste inside <head> of public/index.html -->
 <title>Jingle Flip – Santa's Workshop Pinball</title>
+<meta name="description" content="Free Christmas pinball in your browser. Flip, nudge and launch through Santa's Workshop, North Pole Express and Gingerbread Village. Chase Sleigh Ride multiball and the online high score table.">
+<link rel="canonical" href="https://jingleflip.com/">
+<meta name="theme-color" content="#8E1B1B">
+<meta name="color-scheme" content="dark">
+<meta name="application-name" content="Jingle Flip">
+<meta name="apple-mobile-web-app-title" content="Jingle Flip">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="robots" content="index, follow, max-image-preview:large">
+
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Jingle Flip">
+<meta property="og:title" content="Jingle Flip – Santa's Workshop Pinball">
+<meta property="og:description" content="Free Christmas pinball in your browser. Three festive tables, multiball and an online leaderboard.">
+<meta property="og:url" content="https://jingleflip.com/">
+<meta property="og:image" content="https://jingleflip.com/og-image.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Jingle Flip: a red Christmas bauble bumper, pinball flippers and a candy-cane stripe on a dark pine background.">
+<meta property="og:locale" content="en_AU">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Jingle Flip – Santa's Workshop Pinball">
+<meta name="twitter:description" content="Free Christmas pinball in your browser. Three festive tables, multiball and an online leaderboard.">
+<meta name="twitter:image" content="https://jingleflip.com/twitter-card.png">
+<meta name="twitter:image:alt" content="Jingle Flip: a red Christmas bauble bumper, pinball flippers and a candy-cane stripe on a dark pine background.">
+
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Jingle Flip","description":"Free Christmas-themed pinball game for the browser.","url":"https://jingleflip.com/","image":"https://jingleflip.com/og-image.png","genre":"Pinball","gamePlatform":"Web browser","applicationCategory":"Game","operatingSystem":"Any","offers":{"@type":"Offer","price":"0","priceCurrency":"AUD"}}</script>
+<link rel="stylesheet" href="/design-tokens.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800&amp;family=Nunito:wght@600;800&amp;family=DotGothic16&amp;display=swap" rel="stylesheet">
 <style>
-:root { --red:#8E1B1B; --deep:#5A1010; --gold:#E0B04B; --pale:#F6DFA6; --pine:#1F3A2E; --snow:#FFF8EC; --ember:#C9472F; }
+:root { /* legacy names now alias the design tokens (design-tokens.css, DESIGN.md) */
+  --red:var(--jf-holly); --deep:var(--jf-holly-deep); --gold:var(--jf-gilt); --pale:var(--jf-gilt-light); --pine:var(--jf-pine); --snow:var(--jf-snow); --ember:var(--jf-ember); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--pine); overflow: hidden; overscroll-behavior: none; }
 body { font-family: Nunito, system-ui, sans-serif; color: var(--snow); }

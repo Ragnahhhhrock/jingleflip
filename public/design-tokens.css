@@ -1,0 +1,26 @@
+/* Jingle Flip design system: "Storybook Workshop". Single source of truth for colour, type, space. */
+:root{
+  /* colour */
+  --jf-holly:#8E1B1B; --jf-holly-bright:#D4202C; --jf-holly-deep:#5A1010; --jf-ember:#C9472F;
+  --jf-pine:#1F3A2E;  --jf-pine-deep:#14281F;   --jf-night:#0E1A2B;
+  --jf-gilt:#E0B04B;  --jf-gilt-light:#F6DFA6;  --jf-gilt-deep:#B8862B;
+  --jf-snow:#FFF8EC;  --jf-frost:#CFE0EC;       --jf-ink:#1B1410;
+  /* roles */
+  --jf-bg:linear-gradient(180deg,var(--jf-night),var(--jf-pine-deep));
+  --jf-text:var(--jf-snow); --jf-text-muted:var(--jf-frost);
+  --jf-accent:var(--jf-gilt); --jf-action:var(--jf-holly-bright); --jf-action-text:var(--jf-snow);
+  --jf-focus:var(--jf-gilt-light);
+  /* type */
+  --jf-font-display:"Fraunces",Georgia,serif;   /* titles, scores: weight 800 */
+  --jf-font-score:"DotGothic16","Courier New",monospace; /* dot-matrix score and mission readouts */
+  --jf-font-body:"Nunito",system-ui,sans-serif; /* UI, labels: weight 600/800 */
+  --jf-text-xs:.75rem; --jf-text-sm:.875rem; --jf-text-md:1rem; --jf-text-lg:1.25rem; --jf-text-xl:1.75rem; --jf-text-2xl:2.5rem;
+  /* space (4px base), radius, shadow */
+  --jf-s1:4px; --jf-s2:8px; --jf-s3:12px; --jf-s4:16px; --jf-s5:24px; --jf-s6:32px;
+  --jf-radius-sm:8px; --jf-radius-md:16px; --jf-radius-pill:999px;
+  --jf-shadow-title:2px 3px 0 var(--jf-holly-deep);
+  --jf-glow:0 0 24px rgba(246,215,122,.45);
+}
+.jf-title{font:800 var(--jf-text-2xl)/1 var(--jf-font-display);color:var(--jf-gilt);text-shadow:var(--jf-shadow-title)}
+.jf-btn{font:800 var(--jf-text-md) var(--jf-font-body);background:var(--jf-action);color:var(--jf-action-text);border:2px solid var(--jf-snow);border-radius:var(--jf-radius-pill);padding:var(--jf-s3) var(--jf-s5)}
+.jf-btn:focus-visible{outline:3px solid var(--jf-focus);outline-offset:2px}
