@@ -7,7 +7,7 @@ import { buildBackground, paintRamp, ballSprite, shadowSprite, bumperSprites, fl
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString("en-US");
 const SEL_KEY = "jingleflip_table";
-const TABLE_IDS = ["3d", ...TABLES.map(t => t.id)];
+const TABLE_IDS = TABLES.map(t => t.id);
 
 // ---------- sound ----------
 let actx = null, master = null, muted = false;
@@ -107,7 +107,7 @@ const vib = n => { try { navigator.vibrate && navigator.vibrate(n); } catch (e) 
 // ---------- state ----------
 const G = { active: false, def: null, eng: null, art: null, paused: false, held: new Map(), pulling: false, pull: 0, popups: [], parts: [], t: 0, last: 0, raf: 0, toastT: 0, doneShown: false,
   cam: { x: 0, y: 0, z: 1 }, punch: 0, cheer: 0, bubbles: [], idleT: 0, bumpN: 0, flash: 0, sw: 360, sh: 640, dpr: 1, z0: 1, snow: [] };
-let sel = "3d";
+let sel = TABLES[0].id;
 try { const v = localStorage.getItem(SEL_KEY); if (TABLE_IDS.includes(v)) sel = v; } catch (e) {}
 
 let artCache = {};
@@ -149,7 +149,7 @@ function ensureCanvas() {
     #tblPick .sl canvas.im,#tblPick .sl img.im{object-fit:cover;object-position:center top}
     #tblPick .sl .tg{position:absolute;top:9px;left:9px;font:800 10px Nunito,sans-serif;letter-spacing:.1em;padding:4px 9px;border-radius:999px;background:var(--gold);color:var(--deep);box-shadow:0 2px 0 rgba(0,0,0,.3)}
     #tblPick .sl .cap{display:block;padding:8px 12px 10px;background:#0d1c15;border-top:2px solid rgba(255,209,102,.5)}
-    #tblPick .sl .cap b{display:block;font:800 14px/1.1 Fraunces,Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #tblPick .sl .cap b{display:none;font:800 14px/1.1 Fraunces,Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     #tblPick .sl .cap small{display:block;margin-top:4px;font:600 11px/1.3 Nunito,sans-serif;opacity:.88}
     #tblPick .sl .cap em{display:block;margin-top:5px;font:800 11px Nunito,sans-serif;font-style:normal;letter-spacing:.1em;color:#ffd166}
     #tblPick .ar{position:absolute;top:calc(50% - 34px);width:38px;height:38px;border-radius:50%;border:2px solid var(--gold);background:rgba(20,39,30,.82);color:#fff8ec;font:800 20px/1 Nunito,sans-serif;cursor:pointer;z-index:2;padding:0 0 3px}
@@ -460,7 +460,7 @@ const KEYS = { ArrowLeft: "L", KeyZ: "L", KeyA: "L", ArrowRight: "R", Slash: "R"
 
 function onKeyDown(e) {
   if (!G.active) {
-    if (sel !== "3d" && (e.code === "Space" || e.code === "Enter") && $("playBtn") && $("overlay").classList.contains("show")) {
+    if ((e.code === "Space" || e.code === "Enter") && $("playBtn") && $("overlay").classList.contains("show")) {
       e.preventDefault(); e.stopImmediatePropagation(); audio(); start(sel);
     }
     return;
@@ -751,6 +751,30 @@ function drawThumb(cv, th, t) {
   x.save(); x.translate(0, -THUMB_Y0 * THUMB_S); x.imageSmoothingEnabled = false;
   drawMascots(new Pix(x, THUMB_S), th.def, t, THUMB_Y0 + THUMB_H - 5);
   x.restore();
+  drawThumbTitle(x, cv.width, cv.height, th.def.name);
+}
+// Big table title across the top of the thumbnail (word-wrapped, gold fill, dark outline, red drop shadow)
+function drawThumbTitle(x, w, h, name) {
+  const words = name.toUpperCase().split(" "), lines = [];
+  if (words.length <= 2) words.forEach(wd => lines.push(wd)); else { lines.push(words.slice(0, words.length - 1).join(" ")); lines.push(words[words.length - 1]); }
+  const fam = "Fraunces, Georgia, serif", maxW = w * 0.9;
+  let fs = h * 0.15;
+  x.font = `800 ${fs}px ${fam}`;
+  const widest = Math.max(...lines.map(l => x.measureText(l).width));
+  if (widest > maxW) fs *= maxW / widest;
+  x.font = `800 ${fs}px ${fam}`;
+  const lh = fs * 1.02, top = h * 0.045, bh = lines.length * lh + h * 0.04;
+  const g = x.createLinearGradient(0, 0, 0, top + bh + h * 0.04);
+  g.addColorStop(0, "rgba(8,18,13,.78)"); g.addColorStop(0.8, "rgba(8,18,13,.55)"); g.addColorStop(1, "rgba(8,18,13,0)");
+  x.fillStyle = g; x.fillRect(0, 0, w, top + bh + h * 0.04);
+  x.textAlign = "center"; x.textBaseline = "middle"; x.lineJoin = "round";
+  lines.forEach((l, i) => {
+    const cy = top + h * 0.02 + lh * (i + 0.5);
+    x.lineWidth = fs * 0.2; x.strokeStyle = "#0d1c15"; x.strokeText(l, w / 2, cy + fs * 0.05);
+    x.fillStyle = "#c8323c"; x.fillText(l, w / 2, cy + fs * 0.07);
+    x.lineWidth = fs * 0.16; x.strokeText(l, w / 2, cy);
+    x.fillStyle = "#ffd166"; x.fillText(l, w / 2, cy);
+  });
 }
 let thumbTimer = 0;
 function startThumbAnim() {
@@ -774,7 +798,8 @@ function paintThumbs(slides) {
     }
     setTimeout(next, 30);
   };
-  setTimeout(next, 60);
+  const fontsReady = (document.fonts && document.fonts.load) ? Promise.race([document.fonts.load("800 48px Fraunces", "SANTA"), new Promise(r => setTimeout(r, 1500))]).catch(() => {}) : Promise.resolve();
+  fontsReady.then(() => setTimeout(next, 20));
   startThumbAnim();
 }
 function bestFor(id) { try { return +localStorage.getItem(id === "3d" ? "jingleflip_high" : "jingleflip_high_" + id) || 0; } catch (e) { return 0; } }
@@ -782,15 +807,14 @@ function bestFor(id) { try { return +localStorage.getItem(id === "3d" ? "jinglef
 function buildPicker() {
   const c = $("card"); if (!c || !$("playBtn") || $("tblPick")) return;
   ensureCanvas();
-  const rows = [{ id: "3d", n: "3D Workshop", s: "Full 3D table · camera views", tag: "3D" },
-    ...TABLES.map(t => ({ id: t.id, n: t.name, s: t.blurb, tag: "RETRO 2D" }))];
+  const rows = TABLES.map(t => ({ id: t.id, n: t.name, s: t.blurb, tag: "RETRO 2D" }));
   const div = document.createElement("div"); div.id = "tblPick";
   div.innerHTML = `<div class="tph">SWIPE TO CHOOSE YOUR TABLE</div>
     <button class="ar l" aria-label="Previous table">‹</button><button class="ar r" aria-label="Next table">›</button>
     <div class="trk" role="listbox" aria-label="Tables">` + rows.map(r => {
       const hs = bestFor(r.id);
       return `<button class="sl" role="option" data-t="${r.id}" aria-label="${r.n}">` +
-        (r.id === "3d" ? `<img class="im" src="/thumb-3d.jpg" alt="" draggable="false">` : `<div class="im"></div>`) +
+        `<div class="im"></div>` +
         `<span class="cap"><b>${r.n}</b><em>${r.tag}${hs ? " · BEST " + fmt(hs) : ""}</em></span></button>`;
     }).join("") + `</div><div class="dots">${rows.map(() => "<i></i>").join("")}</div><div class="blurb"></div>`;
   c.insertBefore(div, $("lbBox") || $("playBtn"));
@@ -845,7 +869,7 @@ function init() {
   buildPicker();
   // Play button: intercept in the capture phase when a 2D table is chosen
   card.addEventListener("click", ev => {
-    if (ev.target.closest && ev.target.closest("#playBtn") && sel !== "3d") { ev.stopImmediatePropagation(); ev.preventDefault(); audio(); start(sel); }
+    if (ev.target.closest && ev.target.closest("#playBtn")) { ev.stopImmediatePropagation(); ev.preventDefault(); audio(); start(sel); }
   }, true);
   app.addEventListener("pointerdown", ev => { if (G.active) { if (ev.target.closest && ev.target.closest("[data-ui]") && !ev.target.closest("#nudge")) return; ev.stopImmediatePropagation(); pointerDown(ev); } }, true);
   const up = ev => { if (G.active) { ev.stopImmediatePropagation(); pointerUp(ev); } };
