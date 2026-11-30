@@ -39,7 +39,7 @@
 
   var btn;
   function paint() { btn.textContent = on ? "♪ ON" : "♪ OFF"; btn.setAttribute("aria-pressed", on ? "true" : "false"); btn.style.opacity = on ? "1" : ".6"; }
-  function toggle() { on = !on; try { localStorage.setItem(KEY, on ? "1" : "0"); } catch (e) {} if (btn) paint(); unlock(); sync(); }
+  function toggle() { on = !on; window.jfTrack && jfTrack("music_toggle", { on: on }); try { localStorage.setItem(KEY, on ? "1" : "0"); } catch (e) {} if (btn) paint(); unlock(); sync(); }
   function mount() {
     var stage = document.getElementById("stage"); if (!stage) return;
     var st = document.createElement("style");

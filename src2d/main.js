@@ -20,6 +20,7 @@ function audio() {
   return actx;
 }
 function setMuted(m) {
+  if (m !== muted && window.jfTrack) jfTrack("sound_toggle", { muted: m });
   muted = m; try { localStorage.setItem("jingleflip_mute", m ? "1" : "0"); } catch (e) {}
   if (master) master.gain.value = m ? 0 : 1;
   const b = document.getElementById("muteBtn"); if (b) b.textContent = m ? "🔇" : "🔊";
@@ -191,11 +192,13 @@ function start(id) {
   if (!G.snow.length) for (let i = 0; i < 140; i++) G.snow.push({ x: Math.random() * W, y: Math.random() * H, s: 0.5 + Math.random(), d: Math.random() * 6.28 });
   $("score").textContent = "0"; $("ballN").textContent = "1/3"; $("mult").textContent = "×1";
   window.JFLB && JFLB.start();
+  window.jfTrack && jfTrack("game_start", { table: def.id });
   toast(def.name.toUpperCase(), 1500);
   cancelAnimationFrame(G.raf); G.raf = requestAnimationFrame(loop);
 }
 
 function goHome() {
+  window.jfTrack && G.def && jfTrack("return_home", { table: G.def.id });
   G.active = false; window.__jf2dActive = false; cancelAnimationFrame(G.raf);
   $("app").classList.remove("mode2d");
   $("meter").classList.remove("show"); $("toast").classList.remove("show");
@@ -219,6 +222,7 @@ function gameOver(score) {
     <button class="btn alt" id="homeBtn">Home</button>`);
   $("againBtn").onclick = () => start(G.def.id);
   $("homeBtn").onclick = goHome;
+  window.jfTrack && jfTrack("game_over", { table: G.def.id, score: Math.round(score), new_high: nh });
   window.JFLB && JFLB.over({ score });
 }
 
@@ -244,8 +248,10 @@ function releaseAll() {
   if (G.pulling) { G.pulling = false; $("meter").classList.remove("show"); }
 }
 
+const TRACKED = { multiball: "multiball_start", mission: "mission_complete", skill: "skill_shot", crossRamp: "cross_ramp", jackpot: "jackpot", whirlJackpot: "jackpot", superBumpers: "super_bumpers", tree: "tree_lit", tilt: "tilt" };
 function onEvent(type, d) {
   const e = G.eng;
+  if (window.jfTrack && TRACKED[type]) jfTrack(TRACKED[type], { table: G.def.id, mission_name: type === "mission" ? d.name : undefined, jackpot_type: type === "jackpot" || type === "whirlJackpot" ? type : undefined });
   switch (type) {
     case "bumper": SFX.bumper(); SFX.theme("bumper"); vib(8); burst(e.def.bumpers[d.i], e.superT > 0 ? 10 : 6, e.superT > 0 ? "#ffe27a" : undefined); break;
     case "combo": SFX.combo(d.n); G.cheer = Math.max(G.cheer, 0.4); if (d.n >= 3) toast(`COMBO ×${d.n}  +${fmt(d.v)}`, 1100); break;
@@ -647,6 +653,7 @@ function buildPicker() {
   const pick = i => {
     if (i === cur && sel === rows[i].id) { mark(i); return; }
     cur = i; sel = rows[i].id; try { localStorage.setItem(SEL_KEY, sel); } catch (e) {}
+    window.jfTrack && jfTrack("table_select", { table: sel });
     mark(i); try { navigator.vibrate && navigator.vibrate(6); } catch (e) {}
   };
   let raf = 0;

@@ -75,6 +75,7 @@
     },
 
     show: function () {
+      window.jfTrack && jfTrack("leaderboard_view", { location: "title" });
       css();
       var b = box();
       if (!b) return;
@@ -97,6 +98,8 @@
       fetchTop(10).then(function (d) {
         var top = d.top || [];
         var qualifies = score > 0 && sid && (top.length < 10 || score > top[top.length - 1].score);
+        window.jfTrack && jfTrack("leaderboard_view", { location: "game_over" });
+        if (qualifies) window.jfTrack && jfTrack("high_score_qualify", { score: score });
         var html = '<div class="lb"><h3>NORTH POLE TOP 10</h3>' + list(top);
         if (qualifies) {
           var saved = "";
@@ -123,6 +126,7 @@
           }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
             .then(function (res) {
               if (!res.ok) { msg.textContent = res.j.error || "Could not save"; btn.disabled = false; return; }
+              window.jfTrack && jfTrack("high_score_submit", { score: score, rank: res.j.rank });
               var me = -1;
               (res.j.top || []).forEach(function (r, i) { if (me < 0 && r.score === score && r.name === name) me = i; });
               b.innerHTML = '<div class="lb"><h3>NORTH POLE TOP 10</h3>' + list(res.j.top, me) +
