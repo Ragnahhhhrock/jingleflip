@@ -197,10 +197,10 @@ export class Engine {
       m.x = m.cx + m.amp * Math.sin(ph);
       m.body.setTransform(V(m.x, m.y), 0); m.body.setLinearVelocity(pl.Vec2((m.amp * Math.cos(ph) * Math.PI * 2) / m.period / PPM, 0)); }
     this.world.step(DT, 8, 3);
-    for (const [ball, ud] of this.hits.splice(0)) if (ud) this.onHit(ball, ud);
+    for (const [ball, ud] of this.hits.splice(0)) { if (ud) this.onHit(ball, ud); else if (ball.state === "play") this.emit("hit", { kind: "wall", sp: ball.sp || 0 }); }
     if (this.saveT > 0) this.saveT -= DT;
     this.bankReset.forEach((t, bi) => {
-      if (t > 0 && (this.bankReset[bi] -= DT) <= 0) for (const q of this.targets) if (q.bank === bi) { q.down = false; q.lit = false; q.body.setActive(true); }
+      if (t > 0 && (this.bankReset[bi] -= DT) <= 0) { for (const q of this.targets) if (q.bank === bi) { q.down = false; q.lit = false; q.body.setActive(true); } this.emit("bankUp", { bank: bi }); }
     });
     // held saucer balls & eject queue
     for (const h of this.scoopHold.slice()) if ((h.t -= DT) <= 0) { this.scoopHold.splice(this.scoopHold.indexOf(h), 1); this.eject(h.ball, h.sc); }
@@ -229,6 +229,7 @@ export class Engine {
   onHit(ball, ud) {
     const p = ball.body.getPosition(), x = p.x * PPM, y = p.y * PPM;
     if (ball.state !== "play") return;
+    if (!["bumper", "sling", "mover", "target"].includes(ud.t)) this.emit("hit", { kind: ud.t, sp: ball.sp || 0 });
     if (ud.t === "bumper") {
       const b = this.def.bumpers[ud.i], dx = x - b.x, dy = y - b.y, L = Math.hypot(dx, dy) || 1, v = ball.body.getLinearVelocity();
       const s = Math.min(30, 12 + Math.hypot(v.x, v.y) * 0.3);

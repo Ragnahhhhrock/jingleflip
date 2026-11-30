@@ -10,25 +10,43 @@ const SEL_KEY = "jingleflip_table";
 const TABLE_IDS = ["3d", ...TABLES.map(t => t.id)];
 
 // ---------- sound ----------
-let actx = null;
+let actx = null, master = null, muted = false;
+try { muted = localStorage.getItem("jingleflip_mute") === "1"; } catch (e) {}
 function audio() {
-  try { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); } catch (e) {}
+  try {
+    if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); master = actx.createGain(); master.gain.value = muted ? 0 : 1; master.connect(actx.destination); }
+    if (actx.state === "suspended") actx.resume();
+  } catch (e) {}
   return actx;
+}
+function setMuted(m) {
+  muted = m; try { localStorage.setItem("jingleflip_mute", m ? "1" : "0"); } catch (e) {}
+  if (master) master.gain.value = m ? 0 : 1;
+  const b = document.getElementById("muteBtn"); if (b) b.textContent = m ? "🔇" : "🔊";
 }
 function tone(f0, f1, dur, type = "square", vol = 0.06, delay = 0) {
   const a = audio(); if (!a) return;
   const t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
   o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
 }
 function noise(dur, vol = 0.08) {
   const a = audio(); if (!a) return;
   const n = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
-  const s = a.createBufferSource(), g = a.createGain(); s.buffer = buf; g.gain.value = vol; s.connect(g); g.connect(a.destination); s.start();
+  const s = a.createBufferSource(), g = a.createGain(); s.buffer = buf; g.gain.value = vol; s.connect(g); g.connect(master); s.start();
+}
+function hiss(dur, vol, freq, delay = 0) { // band-limited noise burst
+  const a = audio(); if (!a) return;
+  const n = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2);
+  const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+  f.type = "bandpass"; f.frequency.value = freq; f.Q.value = 1.2; g.gain.value = vol; s.buffer = buf;
+  s.connect(f); f.connect(g); g.connect(master); s.start(a.currentTime + delay);
 }
 const BELLS = [784, 659, 523, 392];
+let tid = "workshop", lastHit = 0;
 const SFX = {
   bumper: () => { tone(520, 900, 0.09, "square", 0.05); tone(1560, 1560, 0.05, "triangle", 0.03); },
   rudolph: () => { tone(300, 1200, 0.22, "sawtooth", 0.05); tone(1568, 1568, 0.2, "triangle", 0.05, 0.05); },
@@ -48,6 +66,30 @@ const SFX = {
   multiball: () => [392, 523, 659, 784, 1046, 784, 1046].forEach((f, i) => tone(f, f, 0.18, "triangle", 0.07, i * 0.1)),
   tilt: () => tone(90, 70, 0.6, "sawtooth", 0.1),
   bonus: () => [523, 659, 784].forEach((f, i) => tone(f, f, 0.2, "triangle", 0.06, i * 0.14)),
+  // ---- new: per-table flavour and missing events ----
+  thud: sp => { const v = Math.min(1, sp / 40); tone(240 + v * 160, 90, 0.05, "sine", 0.03 + v * 0.07); if (v > 0.5) hiss(0.04, 0.03 * v, 2500); },
+  clack: sp => { const v = Math.min(1, sp / 40); tone(900, 500, 0.03, "square", 0.02 + v * 0.04); },
+  bankUp: () => { if (tid === "gingerbread") { hiss(0.1, 0.07, 1800); tone(700, 900, 0.08, "triangle", 0.05, 0.05); } else if (tid === "express") { tone(180, 180, 0.05, "square", 0.05); tone(180, 180, 0.05, "square", 0.05, 0.09); } else { tone(300, 450, 0.06, "square", 0.05); tone(450, 600, 0.06, "square", 0.05, 0.07); } },
+  nudge: () => { tone(70, 45, 0.18, "sine", 0.12); hiss(0.12, 0.05, 300); },
+  multiballEnd: () => [784, 659, 523].forEach((f, i) => tone(f, f * 0.98, 0.16, "triangle", 0.06, i * 0.1)),
+  over: () => [784, 659, 523, 392, 330, 262].forEach((f, i) => tone(f, f, 0.28, "triangle", 0.07, i * 0.16)),
+  start: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, f, 0.12, "triangle", 0.06, i * 0.07)),
+  // table-themed accents layered on ramps, saucers, spinners and big hits
+  theme(kind) {
+    if (tid === "express") {
+      if (kind === "ramp" || kind === "scoop") { tone(440, 440, 0.45, "sawtooth", 0.035); tone(554, 554, 0.45, "sawtooth", 0.03); }   // train whistle
+      else if (kind === "spin") { hiss(0.05, 0.04, 900); }                                                                          // chuff
+      else if (kind === "bumper") { tone(1200, 1200, 0.06, "triangle", 0.03); }                                                      // bell clang
+    } else if (tid === "gingerbread") {
+      if (kind === "ramp" || kind === "scoop") { hiss(0.12, 0.08, 2200); tone(1318, 1318, 0.18, "triangle", 0.04, 0.05); }         // crunch + sugar chime
+      else if (kind === "spin") { tone(1760, 1760, 0.03, "triangle", 0.025); }
+      else if (kind === "bumper") { hiss(0.05, 0.05, 3000); }                                                                        // candy crack
+    } else {
+      if (kind === "ramp" || kind === "scoop") { tone(900, 900, 0.1, "square", 0.03); tone(1200, 1200, 0.1, "square", 0.025, 0.09); } // tool-bench clink
+      else if (kind === "spin") { tone(2000, 1800, 0.02, "square", 0.02); }                                                          // ratchet
+      else if (kind === "bumper") { tone(1400, 1400, 0.05, "square", 0.03); }                                                        // hammer tap
+    }
+  },
 };
 const vib = n => { try { navigator.vibrate && navigator.vibrate(n); } catch (e) {} };
 
@@ -87,6 +129,12 @@ function ensureCanvas() {
     #tblPick .tp .tg{font-size:10px;letter-spacing:.1em;padding:3px 8px;border-radius:999px;background:var(--gold);color:var(--deep);white-space:nowrap}
     #tblPick .tp.on{background:var(--pine);color:var(--snow)}`;
   document.head.appendChild(st);
+  const mb = document.createElement("button"); mb.id = "muteBtn"; mb.setAttribute("aria-label", "Mute sound");
+  mb.style.cssText = "position:absolute;top:8px;right:8px;z-index:5;width:34px;height:34px;border-radius:50%;border:0;background:rgba(0,0,0,.45);color:#fff;font-size:16px;display:none;cursor:pointer";
+  mb.textContent = muted ? "🔇" : "🔊";
+  mb.addEventListener("pointerdown", ev => { ev.stopPropagation(); ev.preventDefault(); setMuted(!muted); });
+  $("stage").appendChild(mb);
+  const st2 = document.createElement("style"); st2.textContent = ".mode2d #muteBtn{display:block!important}"; document.head.appendChild(st2);
 }
 
 function layout() {
@@ -110,7 +158,7 @@ function hideCard() { $("overlay").classList.remove("show"); }
 function start(id) {
   ensureCanvas();
   const def = TABLES.find(t => t.id === id) || TABLES[0];
-  G.def = def; G.art = getArt(def.id);
+  G.def = def; G.art = getArt(def.id); tid = def.id;
   const first = !G.eng || G.eng.def !== def;
   if (first) { G.eng = new Engine(def, onEvent); } else G.eng.reset();
   G.active = true; G.paused = false; G.popups = []; G.parts = []; G.held.clear(); G.pulling = false; G.doneShown = false;
@@ -177,7 +225,7 @@ function releaseAll() {
 function onEvent(type, d) {
   const e = G.eng;
   switch (type) {
-    case "bumper": SFX.bumper(); vib(8); burst(e.def.bumpers[d.i], 6); break;
+    case "bumper": SFX.bumper(); SFX.theme("bumper"); vib(8); burst(e.def.bumpers[d.i], 6); break;
     case "rudolph": SFX.rudolph(); vib(14); G.punch = 0.18; burst(e.def.bumpers[d.i], 12, "#ff5a5a"); toast("RUDOLPH!", 700); break;
     case "sling": SFX.sling(); vib(6); break;
     case "flip": SFX.flip(); break;
@@ -185,9 +233,9 @@ function onEvent(type, d) {
     case "bank": SFX.mission(); toast(`${d.letters.split("").join("-")}! MULTIPLIER ×${e.mult}`, 1800); break;
     case "lane": SFX.lane(); break;
     case "lanesDone": SFX.mission(); toast(`LANES COMPLETE · ×${e.mult}`, 1600); break;
-    case "spin": SFX.spin(); break;
-    case "ramp": SFX.ramp(); G.punch = 0.25; toast(e.def.ramps[d.i].label, 900); break;
-    case "scoop": SFX.scoop(); G.punch = 0.2; break;
+    case "spin": SFX.spin(); SFX.theme("spin"); break;
+    case "ramp": SFX.ramp(); SFX.theme("ramp"); G.punch = 0.25; toast(e.def.ramps[d.i].label, 900); break;
+    case "scoop": SFX.scoop(); SFX.theme("scoop"); G.punch = 0.2; break;
     case "mystery": SFX.mission(); G.punch = 0.3; toast("MYSTERY · " + d.text, 2000); break;
     case "mover": SFX.target(); vib(10); G.punch = 0.12; break;
     case "star": SFX.lane(); break;
@@ -197,19 +245,21 @@ function onEvent(type, d) {
     case "standup": SFX.mission(); G.punch = 0.2; toast(`${d.letters.split("").join("-")}! KICKBACKS LIT`, 1800); break;
     case "lock": SFX.lock(); toast(`SLEIGH LOCK ${d.n}/3`, 1600); break;
     case "multiball": SFX.multiball(); G.punch = 0.4; toast("SLEIGH RIDE MULTIBALL!", 2400); break;
-    case "multiballEnd": toast("MULTIBALL OVER", 1200); break;
+    case "multiballEnd": SFX.multiballEnd(); toast("MULTIBALL OVER", 1200); break;
     case "eject": SFX.eject(); break;
     case "launch": SFX.launch(); break;
     case "drain": SFX.drain(); break;
     case "save": SFX.save(); toast("BALL SAVED", 1400); break;
     case "kickback": SFX.save(); G.punch = 0.2; toast("KICKBACK!", 1000); break;
     case "tilt": SFX.tilt(); toast("TILT!", 1800); break;
-    case "nudge": vib(20); break;
+    case "nudge": SFX.nudge(); vib(20); break;
     case "mission": SFX.mission(); toast(`${d.name.toUpperCase()} +${fmt(d.reward)}`, 2200); break;
     case "bonus": SFX.bonus(); toast(d.bonus ? `BONUS ${fmt(d.bonus)}  (${d.presents} × 500 × ${d.mult})` : "TILT · NO BONUS", 2400); break;
-    case "serve": snapCam(); break;
+    case "serve": snapCam(); if (d.ballNo === 1) SFX.start(); break;
+    case "bankUp": SFX.bankUp(); break;
+    case "hit": { const now = performance.now(); if (now - lastHit > 70) { lastHit = now; (d.kind === "flipper" ? SFX.clack : SFX.thud)(d.sp); } break; }
     case "popup": G.popups.push({ x: d.x, y: d.y, v: d.v, t: 0 }); break;
-    case "over": gameOver(d.score); break;
+    case "over": SFX.over(); gameOver(d.score); break;
   }
 }
 function burst(b, n, col) {
@@ -267,6 +317,7 @@ function onKeyDown(e) {
     }
     return;
   }
+  if (e.code === "KeyM") { setMuted(!muted); return; }
   e.stopImmediatePropagation();
   if (e.repeat) return;
   audio();
