@@ -2,7 +2,7 @@
 import { Engine, PPM } from "./engine.js";
 import { TABLES, W, H, K, YF, UPPER_L, FLIPPERS, LANE_FLOOR } from "./tables.js";
 import { Pix } from "./pix.js";
-import { buildBackground, paintRamp, ballSprite, shadowSprite, bumperSprites, flipperSprites, drawCast, drawMascots, TEAM, SLEIGH } from "./art.js";
+import { buildBackground, paintRamp, ballSprite, shadowSprite, bumperSprites, flipperSprites, drawCast, drawMascots, drawBackFx, drawFrontFx, TEAM, SLEIGH } from "./art.js";
 
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString("en-US");
@@ -66,6 +66,9 @@ const SFX = {
   multiball: () => [392, 523, 659, 784, 1046, 784, 1046].forEach((f, i) => tone(f, f, 0.18, "triangle", 0.07, i * 0.1)),
   tilt: () => tone(90, 70, 0.6, "sawtooth", 0.1),
   bonus: () => [523, 659, 784].forEach((f, i) => tone(f, f, 0.2, "triangle", 0.06, i * 0.14)),
+  combo: n => [0, 1, 2, 3].forEach(i => tone(660 * Math.pow(1.122, Math.min(8, n) + i * 2), 660 * Math.pow(1.122, Math.min(8, n) + i * 2), 0.07, "triangle", 0.06, i * 0.05)),
+  whirl: sp => { tone(500 + sp * 70, 700 + sp * 70, 0.06, "square", 0.04); hiss(0.05, 0.03, 1800); },
+  fanfare: () => [523, 659, 784, 1046, 1318, 1046, 1318, 1568].forEach((f, i) => tone(f, f, 0.14, "triangle", 0.07, i * 0.075)),
   // ---- new: per-table flavour and missing events ----
   thud: sp => { const v = Math.min(1, sp / 40); tone(240 + v * 160, 90, 0.05, "sine", 0.03 + v * 0.07); if (v > 0.5) hiss(0.04, 0.03 * v, 2500); },
   clack: sp => { const v = Math.min(1, sp / 40); tone(900, 500, 0.03, "square", 0.02 + v * 0.04); },
@@ -95,7 +98,7 @@ const vib = n => { try { navigator.vibrate && navigator.vibrate(n); } catch (e) 
 
 // ---------- state ----------
 const G = { active: false, def: null, eng: null, art: null, paused: false, held: new Map(), pulling: false, pull: 0, popups: [], parts: [], t: 0, last: 0, raf: 0, toastT: 0, doneShown: false,
-  cam: { x: 0, y: 0, z: 1 }, punch: 0, sw: 360, sh: 640, dpr: 1, z0: 1, snow: [] };
+  cam: { x: 0, y: 0, z: 1 }, punch: 0, cheer: 0, sw: 360, sh: 640, dpr: 1, z0: 1, snow: [] };
 let sel = "3d";
 try { const v = localStorage.getItem(SEL_KEY); if (TABLE_IDS.includes(v)) sel = v; } catch (e) {}
 
@@ -244,26 +247,35 @@ function releaseAll() {
 function onEvent(type, d) {
   const e = G.eng;
   switch (type) {
-    case "bumper": SFX.bumper(); SFX.theme("bumper"); vib(8); burst(e.def.bumpers[d.i], 6); break;
+    case "bumper": SFX.bumper(); SFX.theme("bumper"); vib(8); burst(e.def.bumpers[d.i], e.superT > 0 ? 10 : 6, e.superT > 0 ? "#ffe27a" : undefined); break;
+    case "combo": SFX.combo(d.n); G.cheer = Math.max(G.cheer, 0.4); if (d.n >= 3) toast(`COMBO ×${d.n}  +${fmt(d.v)}`, 1100); break;
+    case "crossRamp": SFX.fanfare(); G.punch = 0.3; G.cheer = 1; toast(`CROSS RAMP! +${fmt(d.v)}`, 1800); break;
+    case "skill": SFX.fanfare(); G.punch = 0.4; G.cheer = 1; vib([20, 30, 40]); toast(`SKILL SHOT! +${fmt(d.v)}`, 2200); break;
+    case "hotLane": SFX.mission(); G.punch = 0.25; G.cheer = Math.max(G.cheer, 0.7); toast(`HOT LANE! +${fmt(d.v)}`, 1500); break;
+    case "whirl": SFX.whirl(d.spin); vib(8); break;
+    case "whirlJackpot": SFX.fanfare(); G.punch = 0.3; G.cheer = 1; toast(`WHIRLIGIG JACKPOT +${fmt(d.v)}`, 1800); break;
+    case "jackpot": SFX.fanfare(); G.punch = 0.4; G.cheer = 1; toast(`RUDOLPH JACKPOT +${fmt(d.v)}`, 2000); break;
+    case "superBumpers": SFX.multiball(); G.punch = 0.3; G.cheer = 1; toast("SUPER BUMPERS! ×3 FOR 12 s", 2200); break;
+    case "tree": SFX.fanfare(); G.punch = 0.35; G.cheer = 1; toast(`TREE LIT! +${fmt(d.v)} · BALL SAVE`, 2200); break;
     case "rudolph": SFX.rudolph(); vib(14); G.punch = 0.18; burst(e.def.bumpers[d.i], 12, "#ff5a5a"); toast("RUDOLPH!", 700); break;
     case "sling": SFX.sling(); vib(6); break;
     case "flip": SFX.flip(); break;
     case "target": SFX.target(); vib(8); break;
-    case "bank": SFX.mission(); toast(`${d.letters.split("").join("-")}! MULTIPLIER ×${e.mult}`, 1800); break;
+    case "bank": SFX.mission(); G.cheer = 1; toast(`${d.letters.split("").join("-")}! MULTIPLIER ×${e.mult}`, 1800); break;
     case "lane": SFX.lane(); break;
-    case "lanesDone": SFX.mission(); toast(`LANES COMPLETE · ×${e.mult}`, 1600); break;
+    case "lanesDone": SFX.mission(); G.cheer = 1; toast(`LANES COMPLETE · ×${e.mult}`, 1600); break;
     case "spin": SFX.spin(); SFX.theme("spin"); break;
-    case "ramp": SFX.ramp(); SFX.theme("ramp"); G.punch = 0.25; toast(e.def.ramps[d.i].label, 900); break;
+    case "ramp": SFX.ramp(); SFX.theme("ramp"); G.punch = d.lit ? 0.35 : 0.25; if (d.lit) G.cheer = Math.max(G.cheer, 0.8); toast(d.lit ? `${e.def.ramps[d.i].label} ×3` : e.def.ramps[d.i].label, 900); break;
     case "scoop": SFX.scoop(); SFX.theme("scoop"); G.punch = 0.2; break;
     case "mystery": SFX.mission(); G.punch = 0.3; toast("MYSTERY · " + d.text, 2000); break;
     case "mover": SFX.target(); vib(10); G.punch = 0.12; break;
     case "star": SFX.lane(); break;
-    case "starsDone": SFX.mission(); G.punch = 0.3; toast("STAR CHAIN COMPLETE! 20,000", 1800); break;
+    case "starsDone": SFX.mission(); G.cheer = 1; G.punch = 0.3; toast("STAR CHAIN COMPLETE! 20,000", 1800); break;
     case "inlane": SFX.lane(); break;
     case "inlanesDone": SFX.mission(); toast(`INLANES · MULTIPLIER ×${e.mult}`, 1500); break;
-    case "standup": SFX.mission(); G.punch = 0.2; toast(`${d.letters.split("").join("-")}! KICKBACKS LIT`, 1800); break;
+    case "standup": SFX.mission(); G.cheer = 1; G.punch = 0.2; toast(`${d.letters.split("").join("-")}! KICKBACKS LIT`, 1800); break;
     case "lock": SFX.lock(); toast(`SLEIGH LOCK ${d.n}/3`, 1600); break;
-    case "multiball": SFX.multiball(); G.punch = 0.4; toast("SLEIGH RIDE MULTIBALL!", 2400); break;
+    case "multiball": SFX.multiball(); G.cheer = 1; G.punch = 0.4; toast("SLEIGH RIDE MULTIBALL!", 2400); break;
     case "multiballEnd": SFX.multiballEnd(); toast("MULTIBALL OVER", 1200); break;
     case "eject": SFX.eject(); break;
     case "launch": SFX.launch(); break;
@@ -272,7 +284,7 @@ function onEvent(type, d) {
     case "kickback": SFX.save(); G.punch = 0.2; toast("KICKBACK!", 1000); break;
     case "tilt": SFX.tilt(); toast("TILT!", 1800); break;
     case "nudge": SFX.nudge(); vib(20); break;
-    case "mission": SFX.mission(); toast(`${d.name.toUpperCase()} +${fmt(d.reward)}`, 2200); break;
+    case "mission": SFX.mission(); G.cheer = 1; toast(`${d.name.toUpperCase()} +${fmt(d.reward)}`, 2200); break;
     case "bonus": SFX.bonus(); toast(d.bonus ? `BONUS ${fmt(d.bonus)}  (${d.presents} × 500 × ${d.mult})` : "TILT · NO BONUS", 2400); break;
     case "serve": snapCam(); if (d.ballNo === 1) SFX.start(); break;
     case "bankUp": SFX.bankUp(); break;
@@ -432,7 +444,10 @@ function draw(dt) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#05060a"; ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(zc / K, 0, 0, zc / K, -c.x * zc, -c.y * zc);
   ctx.drawImage(A.bg, 0, 0);
-  drawCast(p, d, t);
+  G.cheer = Math.max(0, G.cheer - dt * 0.7);
+  drawBackFx(p, d, t);
+  drawCast(p, d, t, false, G.cheer);
+  drawFrontFx(p, d, e, t);
 
   // bulbs chasing round the arch + top-lane lights
   for (let i = 0; i < 17; i++) {
@@ -473,6 +488,7 @@ function draw(dt) {
   d.bumpers.forEach((b, i) => {
     const fr = A.bumpers[i][e.bumperPulse[i] > 0.25 ? 1 : 0];
     if (b.rudolph) { const g = 0.5 + 0.5 * Math.sin(t * 5); ctx.globalAlpha = 0.2 + 0.2 * g + e.bumperPulse[i] * 0.4; p.disc(b.x, b.y, b.r + 7, "#ff3b3b"); ctx.globalAlpha = 1; }
+    if (e.superT > 0) { ctx.globalAlpha = 0.35 + 0.25 * Math.sin(t * 12 + i); p.ring(b.x, b.y, b.r + 3.5, "#ffe27a", 1.6); ctx.globalAlpha = 0.2; p.disc(b.x, b.y, b.r + 5, "#ffe27a"); ctx.globalAlpha = 1; }
     ctx.drawImage(fr, Math.round(b.x * K - fr.width / 2), Math.round(b.y * K - fr.height / 2));
   });
   // plunger
@@ -513,6 +529,8 @@ function draw(dt) {
   ctx.setTransform(G.dpr / K, 0, 0, G.dpr / K, 0, 0);
   if (e.state === "bonus") { p.rect(0, sh / 2 - 22, sw, 44, "rgba(0,0,0,.6)"); p.text("BALL BONUS", sw / 2, sh / 2 - 12, th.gold, 3, "c"); }
   if (e.state === "ready" && !G.paused && Math.floor(t * 2) % 2) p.text("PULL AND RELEASE", sw / 2, sh - 60, "#fff", 2, "c");
+  if (e.combo.n >= 2 && e.time - e.combo.t < 3.2) { const k2 = 1 - (e.time - e.combo.t) / 3.2; p.rect(sw / 2 - 52, 44, 104 * k2, 3, th.gold); p.text(`COMBO X${Math.min(8, e.combo.n)}`, sw / 2, 52, "#fff6c8", 2, "c"); }
+  if (e.superT > 0) p.text(`SUPER BUMPERS ${Math.ceil(e.superT)}`, sw / 2, 76, "#ffe27a", 1.5, "c");
 }
 function shadeBulb(col) { return col === "#ff4a4a" ? "#5a1c1c" : col === "#ffd24a" ? "#5a4a1c" : col === "#5bd678" ? "#1c4a28" : "#1c3358"; }
 
@@ -561,6 +579,7 @@ function drawThumb(cv, th, t) {
   x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1;
   x.drawImage(th.back, 0, 0);
   x.save(); x.translate(0, -THUMB_Y0 * THUMB_S); x.imageSmoothingEnabled = false;
+  drawBackFx(new Pix(x, THUMB_S), th.def, t);
   drawCast(new Pix(x, THUMB_S), th.def, t, true);
   x.restore();
   x.drawImage(th.front, 0, 0);

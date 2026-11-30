@@ -78,6 +78,10 @@ const common = () => ({
   kickbacks: [{ x: 17, y: YF - 20, side: "L" }, { x: mx(17), y: YF - 20, side: "R" }],
   // centrepiece: Santa's sleigh with the reindeer team led by Rudolph
   centre: { y: 330 },
+  // kinetic centrepiece: spinning whirligig (ball hits speed it up, fast spin pays jackpots)
+  whirl: { x: 104, y: 424, len: 13 },
+  // Christmas-tree light meter in the lower field (lights up as shots score; full tree = award)
+  tree: { x: 104, y: 950 },
 });
 const centreBumpers = () => [
   { x: 36, y: 311, r: 8, rudolph: true },

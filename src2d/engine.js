@@ -55,6 +55,13 @@ export class Engine {
     this.mover.body = w.createBody({ type: "kinematic", position: V(this.mover.x, m.y) });
     this.mover.body.createFixture(pl.Circle(m.r / PPM), { friction: 0.1, restitution: 0.6, userData: { t: "mover" } });
 
+    // whirligig (kinematic bar that spins faster when struck)
+    const wd = d.whirl;
+    this.whirl = { ...wd, ang: 0, base: 1.1, spin: 1.1 };
+    this.whirl.body = w.createBody({ type: "kinematic", position: V(wd.x, wd.y) });
+    this.whirl.body.createFixture(pl.Box(wd.len / PPM, 1.3 / PPM), { friction: 0.1, restitution: 0.55, userData: { t: "whirl" } });
+    this.whirl.body.createFixture(pl.Circle(3 / PPM), { friction: 0.1, restitution: 0.55, userData: { t: "whirl" } });
+
     this.flippers = FLIPPERS.map(f => {
       const body = w.createBody({ type: "kinematic", position: V(f.x, f.y), angle: f.rest });
       const r0 = f.r0 / PPM, r1 = f.r1 / PPM, L = f.len / PPM;
@@ -82,6 +89,9 @@ export class Engine {
     this.inlit = [false, false];
     this.kick = { L: true, R: true };
     this.saveT = 0; this.multiball = false; this.time = 0; this.acc = 0;
+    this.skillT = 0; this.hotLane = 0;
+    this.combo = { n: 0, t: -99, last: "" }; this.rampLit = 0; this.bumpHits = 0; this.superT = 0; this.treeN = 0;
+    this.whirl.spin = this.whirl.base; this.whirl.ang = 0;
     this.mi = 0; this.mcount = 0; this.mloop = 1; this.bonusT = 0; this.ramps = 0;
     this.scoopHold = []; this.ejectQ = []; this.plunge = 0;
     this.spinners = this.def.spinners.map(() => ({ ang: 0, spin: 0 }));
@@ -112,6 +122,20 @@ export class Engine {
     }
   }
 
+  // a deliberate shot landed: chain shots within 3.2 s for a growing combo; ramp-to-ramp pays a cross-ramp bonus
+  shot(kind, tag = "") {
+    const c = this.combo, t = this.time, prev = c.last;
+    c.n = t - c.t < 3.2 ? c.n + 1 : 1; c.t = t; c.last = kind + tag;
+    if (c.n >= 2) { const n = Math.min(8, c.n); this.emit("combo", { n, v: this.pts(1500 * n) }); }
+    if (kind === "ramp" && prev.startsWith("ramp") && prev !== "ramp" + tag) this.emit("crossRamp", { v: this.pts(10000) });
+    this.tree({ ramp: 2, scoop: 1, lane: 1, target: 1, mover: 1, star: 0.5, whirl: 0.5, kick: 1 }[kind] || 0);
+  }
+  // Christmas-tree meter: 12 bulbs; a full tree pays a big award and a ball save
+  tree(n) {
+    this.treeN += n;
+    if (this.treeN >= 12) { this.treeN -= 12; this.saveT = Math.max(this.saveT, 10); this.emit("tree", { v: this.pts(30000) }); }
+  }
+
   addBall(x, y, vx = 0, vy = 0, state = "play") {
     const body = this.world.createBody({ type: "dynamic", position: V(x, y), bullet: true, linearDamping: 0.012 });
     const ball = { body, state, slow: 0, spinCd: [0, 0], scoopCd: 0, ride: 0, rx: x, ry: y, sp: 0, rampI: 0 };
@@ -137,6 +161,7 @@ export class Engine {
     const p = Math.max(0.08, Math.min(1, power));
     b.body.setLinearVelocity(pl.Vec2(0, -(36 + 30 * p)));
     this.state = "play"; this.saveT = this.multiball ? 12 : 8;
+    this.skillT = 7;
     this.emit("launch", { power: p });
     return true;
   }
@@ -173,6 +198,7 @@ export class Engine {
     for (const s of this.slings) s.pulse = Math.max(0, s.pulse - dt * 6);
     for (const t of this.targets) t.pulse = Math.max(0, t.pulse - dt * 4);
     this.mover.pulse = Math.max(0, this.mover.pulse - dt * 4);
+    this.superT = Math.max(0, this.superT - dt);
     this.bumperPulse = this.bumperPulse.map(v => Math.max(0, v - dt * 6));
     this.saucerPulse = this.saucerPulse.map(v => Math.max(0, v - dt * 2));
     if (this.state === "bonus") {
@@ -192,6 +218,11 @@ export class Engine {
       f.body.setTransform(f.body.getPosition(), f.ang); f.body.setAngularVelocity(w);
       f.angle = f.ang;
     }
+    // whirligig spin (decays back to idle) and skill-shot lane cycling while the ball waits in the plunger lane
+    { const wh = this.whirl; wh.spin = Math.max(wh.base, wh.spin - 3 * DT); wh.ang += wh.spin * DT;
+      wh.body.setTransform(wh.body.getPosition(), wh.ang); wh.body.setAngularVelocity(wh.spin); }
+    this.hotLane = Math.floor(this.time * 1.8) % this.def.lanes.length;   // the flashing top lane: hit it while it flashes for a bonus
+    if (this.skillT > 0) this.skillT -= DT;
     // mover target
     { const m = this.mover, ph = (this.time / m.period) * Math.PI * 2;
       m.x = m.cx + m.amp * Math.sin(ph);
@@ -212,30 +243,38 @@ export class Engine {
       const p = b.body.getPosition(), x = p.x * PPM, y = p.y * PPM, v = b.body.getLinearVelocity(), sp = Math.hypot(v.x, v.y);
       if (sp > MAXV) b.body.setLinearVelocity(pl.Vec2((v.x * MAXV) / sp, (v.y * MAXV) / sp));
       b.rx = x; b.ry = y; b.sp = sp;
-      if (b.spinCd[0] > 0) b.spinCd[0] -= DT; if (b.spinCd[1] > 0) b.spinCd[1] -= DT; if (b.scoopCd > 0) b.scoopCd -= DT;
+      if (b.spinCd[0] > 0) b.spinCd[0] -= DT; if (b.spinCd[1] > 0) b.spinCd[1] -= DT; if (b.scoopCd > 0) b.scoopCd -= DT; if (b.wCd > 0) b.wCd -= DT;
       this.sensors(b, x, y, v, sp);
       if (b.state !== "play") continue;
       if (y > DRAIN_Y && x < 204) { this.drain(b); continue; }
       // stuck guard
       if (sp < 0.35 && y < YF - 60 && x < 200) { if ((b.slow += DT) > 3.2) { b.slow = 0; b.body.applyLinearImpulse(pl.Vec2((Math.random() - 0.5) * 3, -2.4), b.body.getWorldCenter()); } } else b.slow = 0;
     }
-    // ball fell back to the plunger lane
-    if (this.state === "play" && this.balls.length === 1 && this.balls[0].state === "play") {
-      const b = this.balls[0], p = b.body.getPosition();
-      if (p.x * PPM > 204 && p.y * PPM > LANE_REST_Y - 8 && b.sp < 0.6) { if ((b.lane = (b.lane || 0) + DT) > 0.5) { this.state = "ready"; b.lane = 0; } } else b.lane = 0;
+    // ball fell back to the plunger lane: a lone ball goes back to "ready"; during multiball it is auto-plunged so it can't soft-lock
+    for (const b of this.balls) {
+      if (b.state !== "play") continue;
+      const p = b.body.getPosition();
+      if (p.x * PPM > 204 && p.y * PPM > LANE_REST_Y - 8 && b.sp < 0.6) {
+        b.lane = (b.lane || 0) + DT;
+        if (this.balls.length === 1) { if (this.state === "play" && b.lane > 0.5) { this.state = "ready"; b.lane = 0; } }
+        else if (b.lane > 1.2) { b.body.setLinearVelocity(pl.Vec2(0, -(36 + 30 * 0.8))); b.lane = 0; this.emit("launch", { power: 0.8 }); }
+      } else b.lane = 0;
     }
   }
 
   onHit(ball, ud) {
     const p = ball.body.getPosition(), x = p.x * PPM, y = p.y * PPM;
     if (ball.state !== "play") return;
-    if (!["bumper", "sling", "mover", "target"].includes(ud.t)) this.emit("hit", { kind: ud.t, sp: ball.sp || 0 });
+    if (!["bumper", "sling", "mover", "target", "whirl"].includes(ud.t)) this.emit("hit", { kind: ud.t, sp: ball.sp || 0 });
     if (ud.t === "bumper") {
       const b = this.def.bumpers[ud.i], dx = x - b.x, dy = y - b.y, L = Math.hypot(dx, dy) || 1, v = ball.body.getLinearVelocity();
       const s = Math.min(30, 12 + Math.hypot(v.x, v.y) * 0.3);
       ball.body.setLinearVelocity(pl.Vec2((dx / L) * s, (dy / L) * s));
-      this.bumperPulse[ud.i] = 1; this.presents++;
-      this.pts(b.rudolph ? 2500 : 500, b.x, b.y - b.r - 4);
+      this.bumperPulse[ud.i] = 1; this.presents++; this.bumpHits++;
+      this.pts((b.rudolph ? 2500 : 500) * (this.superT > 0 ? 3 : 1), b.x, b.y - b.r - 4);
+      if (b.rudolph && this.multiball) this.emit("jackpot", { v: this.pts(15000, b.x, b.y - b.r - 14) });
+      if (this.superT <= 0 && this.bumpHits % 25 === 0) { this.superT = 12; this.emit("superBumpers", {}); }
+      this.tree(0.34);
       this.progress("bumper");
       this.emit(b.rudolph ? "rudolph" : "bumper", { i: ud.i });
     } else if (ud.t === "sling") {
@@ -248,24 +287,30 @@ export class Engine {
     } else if (ud.t === "mover") {
       const m = this.mover, dx = x - m.x, dy = y - m.y, L = Math.hypot(dx, dy) || 1;
       ball.body.setLinearVelocity(pl.Vec2((dx / L) * 22, (dy / L) * 22));
-      m.pulse = 1; this.pts(1500, m.x, m.y - 14); this.presents++; this.emit("mover", {});
+      m.pulse = 1; this.pts(1500, m.x, m.y - 14); this.presents++; this.emit("mover", {}); this.shot("mover");
+    } else if (ud.t === "whirl") {
+      if (ball.wCd > 0) return; ball.wCd = 0.18;
+      const wh = this.whirl; wh.spin = Math.min(14, wh.spin + 5);
+      this.pts(750 + 250 * Math.floor(wh.spin), wh.x, wh.y - wh.len - 6); this.presents++;
+      if (wh.spin >= 11) this.emit("whirlJackpot", { v: this.pts(10000, wh.x, wh.y - wh.len - 16) });
+      this.emit("whirl", { spin: wh.spin }); this.shot("whirl");
     } else if (ud.t === "target") {
       const t = this.targets[ud.i];
       if (t.down) return;
       t.pulse = 1; this.presents++; this.pts(1000, t.x + 4, t.y - 4); this.progress("target");
-      this.emit("target", { i: ud.i });
+      this.emit("target", { i: ud.i }); this.shot("target");
       const mates = this.targets.filter(q => q.bank === t.bank);
       if (t.drop) {
         t.down = true; t.body.setActive(false);
         if (mates.every(q => q.down)) {
           this.score += 10000 * this.mult; this.mult = Math.min(5, this.mult + 1);
-          this.emit("bank", { letters: this.def.banks[t.bank].letters }); this.bankReset[t.bank] = 1.4;
+          this.emit("bank", { letters: this.def.banks[t.bank].letters }); this.bankReset[t.bank] = 1.4; this.tree(2);
         }
       } else {
         t.lit = true;
         if (mates.every(q => q.lit)) {
           this.score += 15000 * this.mult; this.kick.L = this.kick.R = true;
-          this.emit("standup", { letters: this.def.banks[t.bank].letters }); this.bankReset[t.bank] = 0.8;
+          this.emit("standup", { letters: this.def.banks[t.bank].letters }); this.bankReset[t.bank] = 0.8; this.tree(2);
         }
       }
     }
@@ -276,7 +321,9 @@ export class Engine {
     // top rollover lanes
     d.lanes.forEach((l, i) => {
       if (Math.abs(x - l.x) < 6 && Math.abs(y - l.y) < 8 && !this.lit[i]) {
-        this.lit[i] = true; this.pts(1000, l.x, l.y - 8); this.progress("lane"); this.emit("lane", { i });
+        this.lit[i] = true; this.pts(1000, l.x, l.y - 8); this.progress("lane"); this.emit("lane", { i }); this.shot("lane");
+        if (i === this.hotLane) { if (this.skillT > 0) this.emit("skill", { v: this.pts(50000, l.x, l.y - 18) }); else this.emit("hotLane", { v: this.pts(15000, l.x, l.y - 18) }); }
+        this.skillT = 0;
         if (this.lit.every(Boolean)) {
           this.lit = this.lit.map(() => false); this.mult = Math.min(5, this.mult + 1); this.kick.L = this.kick.R = true;
           this.score += 5000 * this.mult; this.emit("lanesDone", {});
@@ -286,7 +333,7 @@ export class Engine {
     // star rollovers
     d.stars.forEach((s, i) => {
       if (!this.starLit[i] && Math.abs(x - s.x) < 5 && Math.abs(y - s.y) < 5) {
-        this.starLit[i] = true; this.pts(750, s.x, s.y - 8); this.progress("star"); this.emit("star", { i });
+        this.starLit[i] = true; this.pts(750, s.x, s.y - 8); this.progress("star"); this.emit("star", { i }); this.shot("star");
         if (this.starLit.every(Boolean)) {
           this.starLit = this.starLit.map(() => false); this.score += 20000 * this.mult; this.presents += 5;
           this.emit("starsDone", {});
@@ -304,7 +351,7 @@ export class Engine {
     d.spinners.forEach((s, i) => {
       if (b.spinCd[i] <= 0 && Math.abs(x - s.x) < s.w / 2 && Math.abs(y - s.y) < 5 && sp > 7) {
         b.spinCd[i] = 0.1; this.spinners[i].spin = Math.min(3, this.spinners[i].spin + 1.2);
-        this.pts(150, s.x, s.y - 10); this.progress("spinner"); this.emit("spin", { i });
+        this.pts(150, s.x, s.y - 10); this.progress("spinner"); this.emit("spin", { i }); this.tree(0.1);
       }
     });
     // ramp mouths
@@ -320,7 +367,7 @@ export class Engine {
     for (const k of d.kickbacks) {
       if (this.kick[k.side] && Math.abs(x - k.x) < 9 && Math.abs(y - k.y) < 8 && v.y > 0) {
         this.kick[k.side] = false; b.body.setLinearVelocity(pl.Vec2(k.side === "L" ? 1.5 : -1.5, -48));
-        this.emit("kickback", { side: k.side }); this.pts(2000, k.x, k.y - 12);
+        this.emit("kickback", { side: k.side }); this.pts(2000, k.x, k.y - 12); this.shot("kick");
       }
     }
   }
@@ -328,8 +375,11 @@ export class Engine {
   startRamp(b, i) {
     const r = this.def.ramps[i];
     b.state = "ramp"; b.ride = 0; b.rampI = i; b.body.setActive(false);
-    this.ramps++; this.pts(5000 + 2000 * Math.min(4, this.ramps - 1), r.x, r.y - 16);
-    this.progress("ramp"); this.emit("ramp", { i });
+    this.ramps++;
+    const lit = this.rampLit === i, base = 5000 + 2000 * Math.min(4, this.ramps - 1);
+    this.pts(lit ? base * 3 : base, r.x, r.y - 16);
+    if (lit) this.rampLit = 1 - i;               // the other ramp lights up: alternate ramps for the x3 and the cross-ramp bonus
+    this.progress("ramp"); this.emit("ramp", { i, lit }); this.shot("ramp", String(i));
   }
   rideRamp(b) {
     const r = this.def.ramps[b.rampI], pts = r.path;
@@ -350,7 +400,7 @@ export class Engine {
   captureScoop(b, sc, i) {
     b.state = "scoop"; b.body.setActive(false); b.rx = sc.x; b.ry = sc.y;
     this.saucerPulse[i] = 1;
-    this.pts(sc.kind === "sleigh" ? 5000 : 3000, sc.x, sc.y - 12); this.progress("scoop");
+    this.pts(sc.kind === "sleigh" ? 5000 : 3000, sc.x, sc.y - 12); this.progress("scoop"); this.shot("scoop");
     if (sc.kind === "sleigh") {
       this.locked++; this.emit("lock", { n: this.locked });
       this.removeBall(b);
