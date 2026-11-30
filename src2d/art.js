@@ -1,18 +1,31 @@
-// Procedural pixel art: playfield backgrounds, bumper / flipper / ball sprites.
-import { Pix, mkCanvas, sprite, flipX, rng, discShade } from "./pix.js";
-import { W, H, H0, DY, FLIPPERS, MIRROR, UPPER, UPPER_L, UPPER_LEDGE } from "./tables.js";
+// Procedural hi-res pixel art: playfield backgrounds, bumper / flipper / ball sprites.
+import { Pix, mkCanvas, flipX, rng, shade } from "./pix.js";
+import { W, H, K, YF, FLIPPERS, MIRROR, UPPER_L, UPPER_LEDGE, LANE_FLOOR, baseChains, baseSlings, mx } from "./tables.js";
 
-const mx = x => MIRROR - x;
+const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+const mul = (c, k) => c.map(v => Math.max(0, Math.min(255, Math.round(v * k))));
+const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 
-// ---------- small decor stamps (rect/disc based so they stay crisp) ----------
-function tree(p, x, y, s = 1, snow = true) {
+// per-pixel raster: fn(x,y) -> [r,g,b,(a)] | null
+function raster(w, h, fn) {
+  const [c, ctx] = mkCanvas(w, h), id = ctx.createImageData(w, h), d = id.data;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = fn(x, y); if (!v) continue;
+    const i = (y * w + x) * 4; d[i] = v[0]; d[i + 1] = v[1]; d[i + 2] = v[2]; d[i + 3] = v[3] === undefined ? 255 : v[3];
+  }
+  ctx.putImageData(id, 0, 0);
+  return c;
+}
+
+// ---------- decor stamps (logical units) ----------
+function tree(p, x, y, s = 1) {
   const g1 = "#1f7a3a", g2 = "#2e9a4c", g3 = "#155a2a";
   p.rect(x - 1, y + 14 * s, 3, 4 * s, "#6b3f1f");
   for (let i = 0; i < 3; i++) {
     const w = (5 + i * 3) * s, yy = y + i * 4 * s;
     p.tri([x, yy - 2 * s], [x - w, yy + 6 * s], [x + w, yy + 6 * s], i % 2 ? g1 : g2);
     p.line(x - w, yy + 6 * s, x + w, yy + 6 * s, g3);
-    if (snow) p.rect(x - 1, yy - 1 * s, 2, 1, "#ffffff");
+    p.rect(x - 1, yy - 1 * s, 2, 1, "#ffffff");
   }
   p.rect(x - 1, y - 4 * s, 3, 3, "#ffd34d");
   p.px(x - 3, y + 4 * s, "#e23d3d"); p.px(x + 4, y + 7 * s, "#4da3ff"); p.px(x - 4, y + 11 * s, "#ffd34d"); p.px(x + 2, y + 2 * s, "#4da3ff");
@@ -27,6 +40,7 @@ function present(p, x, y, w, h, box, ribbon) {
 }
 function snowman(p, x, y) {
   p.disc(x, y + 11, 6, "#f4f8ff"); p.disc(x, y + 3, 4.5, "#f4f8ff"); p.disc(x, y - 4, 3.5, "#f4f8ff");
+  p.disc(x + 1, y + 12, 5, "rgba(150,170,210,.35)");
   p.rect(x - 4, y - 8, 9, 1, "#222"); p.rect(x - 2, y - 12, 5, 4, "#222"); p.rect(x - 2, y - 9, 5, 1, "#d52b2b");
   p.px(x - 1, y - 5, "#111"); p.px(x + 1, y - 5, "#111"); p.px(x, y - 4, "#ff8a1f"); p.px(x + 1, y - 4, "#ff8a1f");
   p.rect(x - 4, y - 1, 9, 2, "#d52b2b"); p.px(x, y + 4, "#222"); p.px(x, y + 8, "#222");
@@ -35,8 +49,9 @@ function candyCane(p, x, y, h) {
   for (let i = 0; i < h; i++) p.rect(x, y + i, 3, 1, Math.floor(i / 2) % 2 ? "#ffffff" : "#d52b2b");
   p.rect(x + 3, y, 3, 1, "#d52b2b"); p.rect(x + 5, y + 1, 1, 2, "#ffffff");
 }
-function star(p, x, y, col) {
-  p.rect(x, y - 2, 1, 5, col); p.rect(x - 2, y, 5, 1, col); p.px(x - 1, y - 1, col); p.px(x + 1, y - 1, col); p.px(x - 1, y + 1, col); p.px(x + 1, y + 1, col);
+function star(p, x, y, col, s = 1) {
+  p.rect(x, y - 2 * s, 1, 5 * s, col); p.rect(x - 2 * s, y, 5 * s, 1, col);
+  p.px(x - 1, y - 1, col); p.px(x + 1, y - 1, col); p.px(x - 1, y + 1, col); p.px(x + 1, y + 1, col);
 }
 function gear(p, cx, cy, r, col, teeth = 14) {
   for (let i = 0; i < teeth; i++) {
@@ -49,13 +64,13 @@ function gumdrop(p, x, y, col) {
   p.disc(x, y, 3, col); p.rect(x - 3, y + 1, 7, 3, col); p.px(x - 1, y - 1, "rgba(255,255,255,.7)");
   for (let i = 0; i < 4; i++) p.px(x - 2 + i * 1.5, y + 2 + (i % 2), "rgba(255,255,255,.55)");
 }
-function cookie(p, x, y) { // gingerbread man
+function cookie(p, x, y) {
   const b = "#c47a3a", d = "#9a5a26";
   p.disc(x, y - 6, 3, b); p.rect(x - 5, y - 3, 11, 3, b); p.rect(x - 3, y, 7, 5, b); p.rect(x - 3, y + 5, 3, 4, b); p.rect(x + 1, y + 5, 3, 4, b);
   p.px(x - 1, y - 7, "#fff"); p.px(x + 1, y - 7, "#fff"); p.line(x - 1, y - 4, x + 1, y - 4, "#ff4d6d"); p.px(x, y + 1, "#ff4d6d"); p.px(x, y + 3, "#ff4d6d");
   p.rect(x - 5, y - 3, 11, 1, "#fff"); p.rect(x - 3, y + 8, 3, 1, d); p.rect(x + 1, y + 8, 3, 1, d);
 }
-function house(p, x, y) { // gingerbread house
+function house(p, x, y) {
   p.rect(x - 10, y, 21, 14, "#b9692e"); p.rect(x - 10, y + 12, 21, 2, "#8a4a1f");
   p.tri([x - 13, y + 1], [x, y - 11], [x + 14, y + 1], "#fff4f0");
   p.line(x - 13, y + 1, x, y - 11, "#f06a8c", 2); p.line(x, y - 11, x + 14, y + 1, "#f06a8c", 2);
@@ -67,7 +82,7 @@ function loco(p, x, y) {
   p.rect(x - 22, y - 6, 28, 12, "#7a1d1d"); p.rect(x - 22, y - 6, 28, 2, "#b02a2a");
   p.rect(x + 6, y - 12, 14, 18, "#262c3f"); p.rect(x + 8, y - 10, 10, 6, "#ffd24a");
   p.rect(x - 18, y - 14, 5, 8, "#262c3f"); p.rect(x - 19, y - 16, 7, 3, "#262c3f");
-  p.rect(x - 24, y + 4, 4, 4, "#d9dfec"); // cowcatcher
+  p.rect(x - 24, y + 4, 4, 4, "#d9dfec");
   for (const wx of [-14, -4, 12]) { p.disc(wx + x, y + 8, 4, "#101520"); p.disc(wx + x, y + 8, 2, "#b9c3d6"); }
   p.rect(x - 22, y + 6, 42, 1, "#d9dfec");
   p.disc(x - 15, y - 20, 3, "rgba(255,255,255,.7)"); p.disc(x - 9, y - 25, 4, "rgba(255,255,255,.5)");
@@ -76,184 +91,240 @@ function mountain(p, x, y, w, h, col, snow) {
   p.tri([x - w, y + h], [x, y], [x + w, y + h], col);
   p.tri([x - w * 0.28, y + h * 0.28], [x, y], [x + w * 0.28, y + h * 0.28], snow);
 }
+function soldier(p, x, y) { // nutcracker, for decor
+  p.rect(x - 4, y - 2, 9, 12, "#d52b2b"); p.rect(x - 4, y + 5, 9, 1, "#e8b84a");
+  p.rect(x - 3, y - 8, 7, 6, "#f2c19a"); p.rect(x - 4, y - 14, 9, 6, "#222"); p.rect(x - 4, y - 9, 9, 1, "#e8b84a");
+  p.rect(x - 3, y + 10, 3, 4, "#2a3a6a"); p.rect(x + 1, y + 10, 3, 4, "#2a3a6a");
+}
+
+// ---------- base gradient ----------
+function gradient(p, stops, y0, y1) {
+  const cols = stops.map(rgb), n = cols.length - 1, rows = Math.round((y1 - y0) * K);
+  for (let r = 0; r < rows; r += 3) {
+    const t = r / rows, f = Math.min(n - 1e-6, t * n), i = Math.floor(f), c = mix(cols[i], cols[i + 1], f - i);
+    p.c.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; p.c.fillRect(0, Math.round(y0 * K) + r, W * K, 3);
+  }
+}
+
+// ---------- rails ----------
+function sample(pts, step) {
+  const out = []; let d = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(L / step));
+    for (let k = 0; k < n; k++) out.push([x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n, d + (L * k) / n]);
+    d += L;
+  }
+  const l = pts[pts.length - 1]; out.push([l[0], l[1], d]);
+  return out;
+}
+function paintRails(p, chains, th) {
+  const T = Math.round(2.6 * K), o = Math.floor(T / 2);
+  for (const ch of chains) {
+    const tr = sample(ch.pts, 0.34);
+    p.c.fillStyle = "rgba(0,0,0,.42)";
+    for (const [x, y] of tr) p.c.fillRect(Math.round(x * K) - o + 3, Math.round(y * K) - o + 5, T, T);
+    for (const [x, y, d] of tr) {
+      const col = th.kind === "express" ? (Math.floor(d / 4) % 2 ? th.rail : "#cdd6e6") : (Math.floor(d / 2.2) % 2 ? th.rail : th.rail2);
+      p.c.fillStyle = col; p.c.fillRect(Math.round(x * K) - o, Math.round(y * K) - o, T, T);
+    }
+    p.c.fillStyle = "rgba(255,255,255,.6)";
+    for (const [x, y] of tr) p.c.fillRect(Math.round(x * K) - o, Math.round(y * K) - o, T, 1);
+    p.c.fillStyle = "rgba(0,0,0,.28)";
+    for (const [x, y] of tr) p.c.fillRect(Math.round(x * K) - o, Math.round(y * K) + o, T, 1);
+  }
+}
+
+// ---------- centrepiece pieces ----------
+export const TEAM = { x0: 46, y0: 312, dx: 26, dy: 5, n: 4 };
+export const SLEIGH = { x: 140, y: 330 };
+function reindeer(p, x, y, rudolph, phase) {
+  const br = "#8a5a2b", hi = "#b07a43", lo = "#5e3b1b", ant = "#e8d6a0";
+  const o = phase ? 2 : 0;
+  p.rect(x + 1 + o, y + 11, 2, 6, lo); p.rect(x + 4 - o, y + 11, 2, 6, br);
+  p.rect(x + 11 - o, y + 11, 2, 6, lo); p.rect(x + 14 + o, y + 11, 2, 6, br);
+  p.rect(x + 1 + o, y + 16, 3, 1, "#222"); p.rect(x + 14 + o, y + 16, 3, 1, "#222");
+  p.rect(x, y + 3, 17, 9, br); p.rect(x, y + 3, 17, 2, hi); p.rect(x + 2, y + 10, 13, 2, "#d9c19a");
+  p.rect(x + 16, y + 3, 2, 3, "#fff");
+  p.rect(x - 2, y - 2, 4, 8, br); p.rect(x - 2, y - 2, 1, 7, hi);
+  p.rect(x - 8, y - 4, 8, 5, br); p.rect(x - 8, y - 4, 8, 1, hi); p.rect(x - 9, y - 2, 3, 3, "#d9c19a");
+  p.px(x - 5, y - 3, "#111"); p.rect(x - 1, y - 6, 2, 3, br);
+  p.line(x - 3, y - 5, x - 4, y - 10, ant, 1); p.line(x - 4, y - 8, x - 7, y - 11, ant, 1); p.line(x - 3, y - 7, x, y - 11, ant, 1); p.line(x - 4, y - 10, x - 2, y - 13, ant, 1);
+  p.rect(x + 3, y + 3, 2, 9, "#d52b2b"); p.rect(x + 10, y + 3, 1, 9, "#e0b04b");
+  p.px(x + 4, y + 12, "#ffd34d"); p.px(x + 11, y + 12, "#ffd34d");
+  if (rudolph) { p.disc(x - 10, y - 1, 3, "#d11"); p.px(x - 11, y - 2, "#ff9a9a"); }
+}
+function sleigh(p, x, y) {
+  p.line(x - 2, y + 22, x + 52, y + 22, "#d9b44a", 2); p.line(x - 2, y + 22, x - 6, y + 14, "#d9b44a", 2); p.disc(x - 7, y + 12, 2, "#d9b44a");
+  p.rect(x + 6, y + 17, 2, 6, "#8a6a1f"); p.rect(x + 36, y + 17, 2, 6, "#8a6a1f");
+  p.rect(x, y + 8, 50, 11, "#c0262d"); p.rect(x, y + 8, 50, 2, "#e24a4a"); p.rect(x, y + 17, 50, 2, "#7d1717");
+  p.rect(x - 2, y + 4, 6, 12, "#c0262d"); p.rect(x - 2, y + 4, 6, 2, "#e24a4a");
+  p.rect(x + 2, y + 12, 46, 1, "#e0b04b"); p.rect(x, y + 8, 50, 1, "#fff");
+  p.disc(x + 40, y + 3, 9, "#7a4a1f"); p.rect(x + 31, y + 3, 18, 6, "#7a4a1f"); p.rect(x + 36, y - 6, 8, 3, "#5e3a14");
+  p.rect(x + 33, y - 3, 6, 5, "#2e9a4c"); p.rect(x + 35, y - 3, 1, 5, "#ffd34d");
+  p.rect(x + 40, y - 5, 6, 6, "#3a7bd5"); p.rect(x + 42, y - 5, 1, 6, "#fff");
+  const sx = x + 16, sy = y + 2;
+  p.rect(sx - 6, sy - 2, 13, 11, "#d52b2b"); p.rect(sx - 6, sy + 4, 13, 2, "#111"); p.rect(sx - 1, sy + 4, 3, 2, "#ffd34d");
+  p.rect(sx - 6, sy - 2, 2, 11, "#fff"); p.rect(sx + 5, sy - 2, 2, 11, "#fff");
+  p.disc(sx, sy - 8, 5, "#f2c19a"); p.rect(sx - 5, sy - 7, 11, 6, "#fff"); p.rect(sx - 3, sy - 9, 7, 2, "#f2c19a");
+  p.px(sx - 2, sy - 10, "#111"); p.px(sx + 2, sy - 10, "#111"); p.px(sx, sy - 8, "#e07a7a");
+  p.tri([sx - 5, sy - 11], [sx + 6, sy - 11], [sx + 7, sy - 22], "#d52b2b"); p.rect(sx - 6, sy - 13, 13, 3, "#fff"); p.disc(sx + 8, sy - 23, 2.5, "#fff");
+  p.line(sx - 8, sy + 1, x - 2, y + 8, "#e0b04b", 1);
+}
+function paintCentre(p, th) {
+  const r = rng(99);
+  for (let i = 0; i < 30; i++) star(p, Math.round(100 + r() * 100), Math.round(290 + r() * 90), i % 3 ? "rgba(255,240,170,.35)" : "rgba(255,255,255,.7)");
+  for (const [cx, cy, rr] of [[40, 360, 10], [62, 356, 14], [86, 362, 10], [120, 378, 12], [145, 380, 10], [100, 392, 9]]) p.disc(cx, cy, rr, "rgba(255,255,255,.10)");
+  const T = TEAM;
+  p.poly([[40, 318], [66, 323], [92, 328], [118, 333], [SLEIGH.x - 2, 338]], "#e0b04b", 0.8);
+  for (let i = 0; i < T.n; i++) reindeer(p, T.x0 + T.dx * i, T.y0 + T.dy * i, i === 0, i & 1);
+  sleigh(p, SLEIGH.x, SLEIGH.y);
+  p.disc(172, 372, 14, "rgba(240,248,255,.25)"); // snowdrift under the lock
+}
 
 // ---------- background ----------
-function bands(p, cols, y0, y1) {
-  const n = cols.length, hh = (y1 - y0) / n;
-  for (let i = 0; i < n; i++) {
-    p.rect(0, y0 + i * hh, W, Math.ceil(hh) + 1, cols[i]);
-    if (i < n - 1) p.dither(0, y0 + (i + 1) * hh - 3, W, 6, cols[i], cols[i + 1]);
-  }
-}
-
-function paintRails(p, chains, th) {
-  for (const ch of chains) {
-    const pts = ch.pts;
-    const track = []; // sample along polyline at 1px
-    let d = 0;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
-      const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(L));
-      for (let k = 0; k < n; k++) track.push([x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n, d + k]);
-      d += L;
-    }
-    p.c.fillStyle = "rgba(0,0,0,.4)";
-    for (const [x, y] of track) p.c.fillRect(Math.round(x) - 1, Math.round(y) - 1 + 2, 4, 3);
-    for (const [x, y, dd] of track) {
-      const col = th.kind === "express" ? (Math.floor(dd / 14) % 2 ? th.rail : "#cdd6e6") : (Math.floor(dd / 5) % 2 ? th.rail : th.rail2);
-      p.c.fillStyle = col; p.c.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3);
-    }
-    p.c.fillStyle = "rgba(255,255,255,.55)";
-    for (const [x, y] of track) p.c.fillRect(Math.round(x) - 1, Math.round(y) - 1, 1, 1);
-  }
-}
-
-function paintLights(p, def) {
+function themeScenery(p, def, r) {
   const th = def.theme;
-  for (const l of def.lanes) {
-    p.disc(l.x, l.y, 4, "#10141c"); p.disc(l.x, l.y, 3, "#2a3042");
-  }
-  for (const [x0, y0, x1, y1] of def.lanePosts) { p.line(x0, y0, x1, y1, th.rail2, 2); p.disc(x0, y0, 1.5, th.rail); }
-}
-
-function paintBase(def, chains, slings, plain = false) {
-  const th = def.theme, [c, ctx] = mkCanvas(W, H0), p = new Pix(ctx), r = rng(def.id.length * 7919 + 13);
-  // field gradient
-  if (plain) p.rect(0, 0, W, 600, th.a); else bands(p, [th.a, th.a, th.b, th.b, th.b, th.c, th.c], 0, 600);
-  p.rect(0, 600, W, 40, "#07080c");
-  const kind = plain ? "none" : th.kind;
-
-  if (kind === "workshop") {
-    // quilted felt dots
-    for (let y = 8; y < 600; y += 8) for (let x = ((y / 8) & 1) * 4; x < W; x += 8) p.px(x, y, "rgba(0,0,0,.18)");
-    gear(p, 111, 217, 46, "#1f5238", 16); p.disc(111, 217, 30, "#1c4a34"); p.disc(111, 217, 10, "#1f5238");
-    gear(p, 40, 520 - 120, 18, "#1f5238", 10); gear(p, 190, 440, 14, "#1f5238", 8);
-    tree(p, 44, 96, 1); tree(p, 178, 94, 1);
-    present(p, 60, 480, 12, 9, "#d52b2b", "#ffd34d"); present(p, 46, 487, 10, 8, "#3a7bd5", "#fff");
-    present(p, 150, 482, 12, 9, "#ffd34d", "#d52b2b"); present(p, 163, 489, 9, 8, "#2e9a4c", "#fff");
-    snowman(p, 190, 330); candyCane(p, 22, 360, 14);
-    p.text("SANTA'S", 120, 48, def.theme.gold, 2, "c"); p.text("WORKSHOP", 120, 61, th.ink, 2, "c");
-    p.text("JINGLE FLIP", 111, 358, "#265c41", 2, "c");
-    for (let i = 0; i < 40; i++) star(p, Math.round(r() * 200 + 14), Math.round(r() * 560 + 20), "rgba(255,255,255,.07)");
-  } else if (kind === "express") {
-    for (let i = 0; i < 90; i++) { const x = Math.round(r() * 224 + 8), y = Math.round(r() * 540 + 20); p.px(x, y, i % 7 === 0 ? "#fff" : "rgba(210,225,255,.55)"); }
-    star(p, 30, 80, "#fff2a8"); star(p, 196, 60, "#fff2a8");
-    // moon
-    p.disc(190, 82, 9, "#e9f2ff"); p.disc(194, 79, 8, th.b);
-    mountain(p, 50, 410, 60, 60, "#1c3566", "#e8f1ff"); mountain(p, 170, 420, 50, 50, "#1c3566", "#e8f1ff");
-    // railway track curve
+  if (th.kind === "workshop") {
+    for (let y = 8; y < H; y += 8) for (let x = ((y / 8) & 1) * 4; x < W; x += 8) p.px(x, y, "rgba(0,0,0,.16)");
+    gear(p, 104, 214, 46, "#1f5238", 16); p.disc(104, 214, 30, "#1c4a34"); p.disc(104, 214, 10, "#1f5238");
+    gear(p, 40, 610, 18, "#1f5238", 10); gear(p, 186, 560, 14, "#1f5238", 8); gear(p, 104, 790, 34, "#1d4c34", 14); p.disc(104, 790, 22, "#1a4430");
+    gear(p, 28, 760, 12, "#1d4c34", 8); gear(p, 186, 700, 10, "#1d4c34", 8);
+    tree(p, 34, 176, 1); tree(p, 176, 176, 1);
+    present(p, 60, 600, 12, 9, "#d52b2b", "#ffd34d"); present(p, 46, 607, 10, 8, "#3a7bd5", "#fff");
+    present(p, 138, 602, 12, 9, "#ffd34d", "#d52b2b"); present(p, 152, 609, 9, 8, "#2e9a4c", "#fff");
+    present(p, 20, 950, 12, 9, "#3a7bd5", "#fff"); present(p, 176, 952, 12, 9, "#d52b2b", "#ffd34d");
+    snowman(p, 104, 560); soldier(p, 22, 410); soldier(p, 186, 412);
+    candyCane(p, 100, 930, 14); candyCane(p, 112, 930, 14);
+    p.text("SANTA'S", 115, 42, th.gold, 2, "c"); p.text("WORKSHOP", 115, 56, th.ink, 2, "c");
+    p.text("JINGLE FLIP", 104, 408, "#2f6b4d", 2, "c"); p.text("TOY SHOP", 104, 690, "#2f6b4d", 1, "c");
+    for (let i = 0; i < 50; i++) star(p, Math.round(r() * 180 + 14), Math.round(r() * 1000 + 20), "rgba(255,255,255,.07)");
+  } else if (th.kind === "express") {
+    for (let i = 0; i < 160; i++) p.px(Math.round(r() * 190 + 10), Math.round(r() * 1000 + 20), i % 7 === 0 ? "#fff" : "rgba(210,225,255,.55)");
+    star(p, 30, 120, "#fff2a8"); star(p, 196, 190, "#fff2a8"); star(p, 100, 470, "#fff2a8");
+    p.disc(180, 100, 9, "#e9f2ff"); p.disc(184, 97, 8, th.b);
+    mountain(p, 50, 560, 60, 60, "#1c3566", "#e8f1ff"); mountain(p, 170, 590, 50, 50, "#1c3566", "#e8f1ff"); mountain(p, 110, 820, 70, 70, "#183060", "#e8f1ff");
     const trk = [];
-    for (let t = 0; t <= 1; t += 0.01) trk.push([8 + t * 206, 300 + Math.sin(t * Math.PI) * -64 + t * 60]);
-    for (let i = 0; i < trk.length; i += 3) { const [x, y] = trk[i]; p.rect(x - 1, y - 4, 2, 9, "#4a3624"); }
+    for (let t = 0; t <= 1; t += 0.01) trk.push([8 + t * 192, 430 + Math.sin(t * Math.PI) * -34]);
+    for (let i = 0; i < trk.length; i += 3) p.rect(trk[i][0] - 1, trk[i][1] - 4, 2, 9, "#4a3624");
     p.poly(trk.map(q => [q[0], q[1] - 3]), "#9aa6bd", 1); p.poly(trk.map(q => [q[0], q[1] + 3]), "#9aa6bd", 1);
-    loco(p, 111, 380);
-    for (let y = 540; y < 600; y += 4) p.dither(0, y, W, 4, "#e8f1ff", "#cfe0f5");
-    p.dither(0, 540, W, 6, th.c, "#e8f1ff");
-    tree(p, 38, 500, 1); tree(p, 186, 498, 1);
-    p.text("NORTH POLE", 120, 48, th.ink, 2, "c"); p.text("EXPRESS", 120, 61, th.gold, 2, "c");
-  } else if (kind === "ginger") {
-    // icing swirl dots + candy stripes
-    for (let y = 8; y < 600; y += 6) for (let x = ((y / 6) & 1) * 3; x < W; x += 6) p.px(x, y, "rgba(255,255,255,.07)");
-    for (let i = 0; i < 26; i++) gumdrop(p, Math.round(r() * 190 + 22), Math.round(r() * 440 + 80), ["#ff8aa8", "#7bd88f", "#ffb86b", "#b79bff"][i % 4]);
-    house(p, 60, 470); house(p, 168, 478); cookie(p, 111, 396); cookie(p, 150, 380);
-    candyCane(p, 20, 360, 16); candyCane(p, 196, 360, 16);
-    p.text("GINGERBREAD", 120, 50, th.ink, 2, "c"); p.text("VILLAGE", 120, 64, th.gold, 2, "c");
-    for (let x = 0; x < W; x += 12) { p.disc(x + 6, 4, 5, "#fff4f0"); p.disc(x + 6, 598, 4, "#fff4f0"); }
+    loco(p, 104, 410);
+    tree(p, 34, 176, 1); tree(p, 176, 176, 1); tree(p, 30, 870, 1); tree(p, 180, 1000, 1);
+    p.text("NORTH POLE", 115, 42, th.ink, 2, "c"); p.text("EXPRESS", 115, 56, th.gold, 2, "c");
+    p.text("ALL ABOARD", 104, 690, "#33508a", 1, "c");
+  } else {
+    for (let y = 8; y < H; y += 6) for (let x = ((y / 6) & 1) * 3; x < W; x += 6) p.px(x, y, "rgba(255,255,255,.07)");
+    for (let i = 0; i < 50; i++) gumdrop(p, Math.round(r() * 170 + 20), Math.round(r() * 1000 + 160), ["#ff8aa8", "#7bd88f", "#ffb86b", "#b79bff"][i % 4]);
+    house(p, 60, 430); house(p, 150, 626); house(p, 40, 830); cookie(p, 104, 396); cookie(p, 150, 380); cookie(p, 70, 700);
+    candyCane(p, 20, 360, 16); candyCane(p, 188, 580, 16); candyCane(p, 100, 930, 14);
+    p.text("GINGERBREAD", 115, 42, th.ink, 2, "c"); p.text("VILLAGE", 115, 56, th.gold, 2, "c");
+    for (let x = 0; x < W; x += 12) { p.disc(x + 6, 5, 5, "#fff4f0"); p.disc(x + 6, H - 3, 4, "#fff4f0"); }
   }
+}
 
+function paintFixtures(p, def, chains, slings) {
+  const th = def.theme;
   // plunger lane
-  p.rect(215, 130, 17, 470, "#0b0d14");
-  for (let y = 560; y > 330; y -= 24) { p.tri([223, y - 8], [218, y], [228, y], th.gold); }
-  p.rect(216, 612, 16, 28, "#14161d");
-  p.text("PULL", 224, 622, th.gold, 1, "c");
-  if (plain) { paintRails(p, chains.filter(c => c.id === "outer" || c.id === "lane"), th); return c; }
-  // slings (static body; kicking face gets drawn dynamically)
-  for (const s of slings) {
-    p.tri(s.pts[0], s.pts[1], s.pts[2], "#7d1717");
-  }
+  p.rect(201, 150, 21, H - 150, "#0b0d14");
+  for (let y = 1080; y > 300; y -= 38) p.tri([211, y - 9], [205, y], [217, y], th.gold);
+  p.rect(201, LANE_FLOOR, 21, H - LANE_FLOOR, "#14161d");
+  p.text("PULL", 211, H - 14, th.gold, 1, "c");
+  // slings
+  for (const s of slings) { p.tri(s.pts[0], s.pts[1], s.pts[2], "#7d1717"); p.tri([s.pts[0][0] + 3, s.pts[0][1] + 6], [s.pts[0][0] + 3, s.pts[1][1] - 6], [s.pts[2][0] - 6, s.pts[2][1] - 4], "rgba(255,255,255,.12)"); }
   paintRails(p, chains, th);
-  for (const s of slings) {
-    p.poly(s.pts, th.rail2, 2, true);
-    p.line(s.pts[0][0], s.pts[0][1], s.pts[2][0], s.pts[2][1], "#ff6a4a", 2);
-  }
-  paintLights(p, def);
+  for (const s of slings) { p.poly(s.pts, th.rail2, 2, true); p.line(s.pts[0][0], s.pts[0][1], s.pts[2][0], s.pts[2][1], "#ff6a4a", 2); }
+  // top lanes
+  for (const l of def.lanes) { p.disc(l.x, l.y, 5, "#10141c"); p.disc(l.x, l.y, 4, "#2a3042"); }
+  for (const [x0, y0, x1, y1] of def.lanePosts) { p.line(x0, y0, x1, y1, th.rail2, 2); p.disc(x0, y0, 1.6, th.rail); p.disc(x1, y1, 1.6, th.rail); }
+  // posts
   for (const po of def.posts) { p.disc(po.x, po.y, po.r + 1.5, th.rail2); p.disc(po.x, po.y, po.r - 0.5, th.rail); p.px(po.x - 1, po.y - 1, "#fff"); }
-
   // flipper pivots
-  for (const f of FLIPPERS) { p.disc(f.x, f.y, 6, "#0a0b10"); p.disc(f.x, f.y, 3, th.gold); }
-
-  // inlane / outlane arrows
-  for (const sx of [0, 1]) {
-    const ox = sx ? mx(17) : 17, ix = sx ? mx(36) : 36;
-    p.tri([ox, 470], [ox - 4, 478], [ox + 4, 478], th.gold);
-    p.tri([ix, 480], [ix - 4, 488], [ix + 4, 488], th.glow);
-    p.tri([ix, 492], [ix - 4, 500], [ix + 4, 500], th.glow);
+  for (const f of FLIPPERS) { p.disc(f.x, f.y, f.r0 + 1.6, "#0a0b10"); p.disc(f.x, f.y, 3.4, th.gold); p.disc(f.x - 0.8, f.y - 0.8, 1.2, "#fff6c8"); }
+  // star rollover inserts
+  for (const s of def.stars) { p.disc(s.x, s.y, 5, "#0d1018"); p.disc(s.x, s.y, 4, "#1d2434"); star(p, s.x, s.y, "#3a4660", 1); }
+  // inlane inserts
+  for (const l of def.inlanes) { p.disc(l.x, l.y, 5, "#0d1018"); p.disc(l.x, l.y, 4, "#1d2434"); }
+  // kickback arrows
+  for (const k of def.kickbacks) { p.tri([k.x, k.y - 16], [k.x - 5, k.y - 7], [k.x + 5, k.y - 7], "#7a2c20"); }
+  // spinners
+  for (const sp of def.spinners) {
+    p.rect(sp.x - sp.w / 2 - 3, sp.y - 6, sp.w + 6, 12, "rgba(0,0,0,.4)");
+    p.line(sp.x - sp.w / 2 - 2, sp.y - 7, sp.x - sp.w / 2 - 2, sp.y + 7, th.rail2, 2.2); p.line(sp.x + sp.w / 2 + 2, sp.y - 7, sp.x + sp.w / 2 + 2, sp.y + 7, th.rail2, 2.2);
+    p.text(sp.label, sp.x, sp.y + 10, th.gold, 1, "c");
   }
-  p.text("OUT", 17, 504, "rgba(255,255,255,.4)", 1, "c"); p.text("OUT", mx(17), 504, "rgba(255,255,255,.4)", 1, "c");
+  // saucers
+  for (const sc of def.saucers) {
+    p.disc(sc.x, sc.y + 1.5, sc.r + 4, "rgba(0,0,0,.4)");
+    p.disc(sc.x, sc.y, sc.r + 3, th.rail2); p.disc(sc.x, sc.y, sc.r + 1, th.rail); p.disc(sc.x, sc.y, sc.r - 1, "#05060a");
+    p.disc(sc.x, sc.y + 2, sc.r - 3, "#000");
+    p.text(sc.label, sc.x, sc.y + sc.r + 6, th.gold, 1, "c");
+  }
+  // ramp mouths
+  for (const rp of def.ramps) {
+    p.disc(rp.x, rp.y + 2, rp.r + 3, "rgba(0,0,0,.4)"); p.disc(rp.x, rp.y, rp.r + 1, "rgba(255,255,255,.12)"); p.ring(rp.x, rp.y, rp.r, th.gold, 1.4);
+    p.tri([rp.x, rp.y - 8], [rp.x - 6, rp.y + 2], [rp.x + 6, rp.y + 2], th.gold);
+    p.text(rp.label, rp.x, rp.y + rp.r + 4, th.gold, 1, "c");
+  }
+  // target backing
+  for (const bk of def.banks) for (const t of bk.items) p.rect(t.x - 2, t.y - 2, t.w + 4, t.h + 4, "rgba(0,0,0,.4)");
+  // upper flipper ledge
+  const L = UPPER_LEDGE; paintRails(p, [L], th);
+  // mover track
+  const m = def.mover;
+  p.rect(m.x0 - m.r, m.y - 1, m.x1 - m.x0 + m.r * 2, 2, "rgba(0,0,0,.35)");
+  p.text(m.label, 104, m.y + 14, "rgba(255,255,255,.28)", 1, "c");
+  // outlane / inlane captions
+  p.text("OUT", 17, 984, "rgba(255,255,255,.4)", 1, "c"); p.text("OUT", mx(17), 984, "rgba(255,255,255,.4)", 1, "c");
+}
 
-  // table-specific fixtures (static parts)
-  // spinner base
-  const sp = def.spinner;
-  p.rect(sp.x - sp.w / 2 - 2, sp.y - 6, sp.w + 4, 12, "rgba(0,0,0,.35)");
-  p.line(sp.x - sp.w / 2 - 2, sp.y - 6, sp.x - sp.w / 2 - 2, sp.y + 6, th.rail2, 2); p.line(sp.x + sp.w / 2 + 2, sp.y - 6, sp.x + sp.w / 2 + 2, sp.y + 6, th.rail2, 2);
-  p.text(sp.label, sp.x, sp.y + 9, th.gold, 1, "c");
-  // scoop hole
-  const sc = def.scoop0;
-  p.disc(sc.x, sc.y, sc.r + 3, th.rail2); p.disc(sc.x, sc.y, sc.r + 1, th.rail); p.disc(sc.x, sc.y, sc.r - 1, "#05060a");
-  p.text(sc.label, sc.x, sc.y + sc.r + 6, th.gold, 1, "c");
-  // ramp mouth marker
-  const rp = def.ramp;
-  p.disc(rp.x, rp.y, rp.r + 2, "rgba(0,0,0,.35)");
-  p.text(rp.label, rp.x, rp.y + rp.r + 5, th.gold, 1, "c");
-  // drop target backing
-  const tg = def.targets;
-  for (const t of tg.items) p.rect(t.x - 1, t.y - 1, t.w + 2, t.h + 2, "rgba(0,0,0,.35)");
-  // kickback arrow
-  p.tri([def.kickback.x, 548], [def.kickback.x - 4, 556], [def.kickback.x + 4, 556], "#ff6a4a");
+export function buildBackground(def) {
+  const [c, ctx] = mkCanvas(W * K, H * K), p = new Pix(ctx, K), th = def.theme, r = rng(def.id.length * 7919 + 13);
+  gradient(p, [th.a, th.a, th.b, th.b, th.c], 0, H);
+  themeScenery(p, def, r);
+  paintCentre(p, th);
+  // arch trim glow
+  paintFixtures(p, def, baseChains(), baseSlings());
+  // sleigh lock label above saucer
   return c;
 }
 
-// ramp overlay (drawn above the ball layer, semi-transparent tube)
+// ramp overlay (drawn above the ball layer, translucent tube)
 export function paintRamp(def) {
-  const [c, ctx] = mkCanvas(W, H), p = new Pix(ctx), th = def.theme, pts = def.ramp.path;
-  ctx.globalAlpha = 0.5;
-  p.poly(pts, "#000000", 14);
-  ctx.globalAlpha = 1;
-  p.poly(pts, th.kind === "ginger" ? "#f7d8c5" : th.kind === "express" ? "#46618f" : "#a7332f", 11);
-  p.poly(pts, "rgba(255,255,255,.18)", 7);
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], L = Math.hypot(x1 - x0, y1 - y0), n = Math.floor(L / 12);
-    const dx = (x1 - x0) / L, dy = (y1 - y0) / L;
-    for (let k = 1; k <= n; k++) {
-      const x = x0 + dx * k * 12, y = y0 + dy * k * 12;
-      p.tri([x + dx * 3, y + dy * 3], [x - dx * 2 - dy * 3, y - dy * 2 + dx * 3], [x - dx * 2 + dy * 3, y - dy * 2 - dx * 3], th.gold);
+  const [c, ctx] = mkCanvas(W * K, H * K), p = new Pix(ctx, K), th = def.theme;
+  for (const rp of def.ramps) {
+    const pts = rp.path;
+    ctx.globalAlpha = 0.4; p.poly(pts, "#000000", 10); ctx.globalAlpha = 1;
+    p.poly(pts, th.kind === "ginger" ? "#f7d8c5" : th.kind === "express" ? "#46618f" : "#a7332f", 7.5);
+    p.poly(pts, "rgba(255,255,255,.22)", 4);
+    for (let i = 0; i < pts.length - 1; i += 2) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], L = Math.hypot(x1 - x0, y1 - y0) || 1, dx = (x1 - x0) / L, dy = (y1 - y0) / L;
+      if (i % 6) continue;
+      p.tri([x0 + dx * 3, y0 + dy * 3], [x0 - dx * 2 - dy * 3, y0 - dy * 2 + dx * 3], [x0 - dx * 2 + dy * 3, y0 - dy * 2 - dx * 3], th.gold);
     }
+    p.poly(pts.map(q => [q[0] - 4.4, q[1]]), th.rail2, 0.8);
+    p.poly(pts.map(q => [q[0] + 4.4, q[1]]), th.rail2, 0.8);
   }
-  p.poly(pts.map(q => [q[0] - 6, q[1]]), th.rail2, 1);
-  p.poly(pts.map(q => [q[0] + 6, q[1]]), th.rail2, 1);
   return c;
 }
 
-// ---------- sprites ----------
+// ---------- sprites (hi-res) ----------
 export function ballSprite() {
-  const n = 11, [c, ctx] = mkCanvas(n, n);
-  const tones = ["#1d2230", "#3b4458", "#6b7792", "#a5b1c9", "#d6deee", "#f6f9ff"];
-  const r = 5;
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const dx = x - 5, dy = y - 5;
-    if (dx * dx + dy * dy > r * r + 1.2) continue;
-    ctx.fillStyle = dx * dx + dy * dy > (r - 0.9) * (r - 0.9) + 1 && dy + dx * 0.3 > 2 ? tones[0] : tones[discShade(dx, dy, r + 0.5, tones.length)];
-    ctx.fillRect(x, y, 1, 1);
-  }
-  ctx.fillStyle = "#fff"; ctx.fillRect(3, 2, 2, 1); ctx.fillRect(3, 3, 1, 1);
-  return c;
+  const R = 5 * K, S = Math.ceil(R * 2 + 4), C = S / 2;
+  return raster(S, S, (x, y) => {
+    const dx = (x + 0.5 - C) / R, dy = (y + 0.5 - C) / R, d = Math.hypot(dx, dy);
+    if (d > 1) return null;
+    const nz = Math.sqrt(Math.max(0, 1 - d * d));
+    const diff = Math.max(0, -0.4 * dx - 0.55 * dy + 0.75 * nz);
+    let c = mix([34, 40, 58], [200, 212, 236], Math.min(1, diff * 0.95));
+    if (dy > 0.25 && dy < 0.55) c = mix(c, [150, 165, 200], 0.35); // horizon reflection band
+    const spec = Math.pow(Math.max(0, -0.45 * dx - 0.6 * dy + 0.66 * nz), 28);
+    c = mix(c, [255, 255, 255], Math.min(1, spec * 1.4));
+    if (d > 0.9) c = mul(c, 0.55);
+    return c;
+  });
 }
-
 export function shadowSprite() {
-  const [c, ctx] = mkCanvas(11, 7);
-  ctx.fillStyle = "rgba(0,0,0,.38)";
-  ctx.fillRect(2, 0, 7, 1); ctx.fillRect(1, 1, 9, 1); ctx.fillRect(0, 2, 11, 3); ctx.fillRect(1, 5, 9, 1); ctx.fillRect(2, 6, 7, 1);
-  return c;
+  const w = 13 * K, h = 8 * K;
+  return raster(w, h, (x, y) => { const dx = (x + 0.5 - w / 2) / (w / 2), dy = (y + 0.5 - h / 2) / (h / 2), d = dx * dx + dy * dy; return d > 1 ? null : [0, 0, 0, Math.round(95 * (1 - d * 0.5))]; });
 }
 
 const BUMPER_COLS = {
@@ -261,156 +332,62 @@ const BUMPER_COLS = {
   express: ["#f2c14e", "#f2c14e", "#f2c14e", "#f2c14e"],
   ginger: ["#f06a8c", "#4fcf7a", "#ff9a4d", "#9d7bff"],
 };
-function shadeCol(hex, k) {
-  const n = parseInt(hex.slice(1), 16);
-  const f = v => Math.max(0, Math.min(255, Math.round(v * k)));
-  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
-}
-
 export function bumperSprites(def) {
-  const th = def.theme, out = [];
+  const th = def.theme, out = [], rail = rgb(th.rail2), glow = rgb(th.glow);
   def.bumpers.forEach((b, i) => {
-    const cols = BUMPER_COLS[th.kind], base = b.rudolph ? "#e01818" : cols[i % cols.length];
+    const cols = BUMPER_COLS[th.kind], base = rgb(b.rudolph ? "#e01818" : cols[i % cols.length]);
     const frames = [];
     for (let f = 0; f < 2; f++) {
-      const size = Math.ceil(b.r * 2 + 8), cx = size / 2, [c, ctx] = mkCanvas(size, size), p = new Pix(ctx);
-      const hit = f === 1;
-      p.disc(cx, cx, b.r + 3, "rgba(0,0,0,.45)");
-      p.disc(cx, cx, b.r + 2, hit ? "#ffffff" : th.rail2);
-      p.disc(cx, cx, b.r + 0.5, "#10131c");
-      const tones = [0.45, 0.7, 1, 1.25, 1.55].map(k => shadeCol(base, k));
-      for (let y = -b.r; y <= b.r; y++) for (let x = -b.r; x <= b.r; x++) {
-        if (x * x + y * y > b.r * b.r - 1) continue;
-        const t = tones[discShade(x, y, b.r, tones.length)];
-        ctx.fillStyle = hit ? "#fff7d6" : t; ctx.fillRect(Math.round(cx + x - 0.5), Math.round(cx + y - 0.5), 1, 1);
-      }
-      p.disc(cx, cx, Math.max(2, b.r * 0.45), hit ? th.glow : shadeCol(base, 0.6));
-      p.disc(cx - 0.5, cx - 0.5, Math.max(1, b.r * 0.3), hit ? "#ffffff" : shadeCol(base, 1.5));
-      p.px(cx - b.r * 0.45, cx - b.r * 0.55, "#fff");
-      if (th.kind === "workshop") { p.rect(cx - 1, cx - b.r - 2, 3, 2, th.gold); }
-      if (th.kind === "ginger") for (let k = 0; k < 6; k++) p.px(cx + Math.cos(k * 1.2) * b.r * 0.7, cx + Math.sin(k * 1.2) * b.r * 0.7, "rgba(255,255,255,.7)");
-      frames.push(c);
+      const hit = f === 1, R = b.r * K, S = Math.ceil((b.r * 2 + 10) * K), C = S / 2;
+      frames.push(raster(S, S, (x, y) => {
+        const dx = x + 0.5 - C, dy = y + 0.5 - C, d = Math.hypot(dx, dy);
+        if (d > R + 3.5 * K) return null;
+        if (d > R + 2.5 * K) return [0, 0, 0, 90];
+        if (d > R + 0.7 * K) return hit ? [255, 255, 255] : mul(rail, 0.75 + 0.35 * Math.max(0, -(dx + dy) / (R * 2.5)));
+        if (d > R - 0.1 * K) return [14, 16, 24];
+        const u = dx / R, v = dy / R, nz = Math.sqrt(Math.max(0, 1 - u * u - v * v));
+        const l = Math.max(0, Math.min(1, -u * 0.4 - v * 0.55 + nz * 0.7));
+        let c = hit ? mix([255, 240, 190], [255, 255, 255], l) : mix(mul(base, 0.45), mul(base, 1.45), l);
+        if (d < R * 0.52) c = hit ? mix(glow, [255, 255, 255], l) : mix(mul(base, 0.55), mul(base, 1.2), l * 0.8); // cap
+        if (Math.abs(d - R * 0.55) < 0.7) c = mul(c, 0.55);
+        const sp = Math.pow(Math.max(0, -0.5 * u - 0.6 * v + 0.62 * nz), 22);
+        return mix(c, [255, 255, 255], Math.min(1, sp * 1.3));
+      }));
     }
     out.push(frames);
   });
   return out;
 }
 
-const FL_FRAMES = 13, FL_SIZE = 90, FL_C = 45;
+const FL_PAL = {
+  workshop: { body: "#d52b2b", hi: "#ff8a78", lo: "#7d1717", tip: "#f6f1e6" },
+  express: { body: "#7e8fb3", hi: "#d4e3ff", lo: "#3d4a6b", tip: "#f2c14e" },
+  ginger: { body: "#f06a8c", hi: "#ffc7d6", lo: "#a8365a", tip: "#fff4f0" },
+};
+const FL_FRAMES = 13;
 export function flipperSprites(def, spec = FLIPPERS[0]) {
-  const th = def.theme, pal = {
-    workshop: { body: "#d52b2b", hi: "#ff7a6a", lo: "#7d1717", tip: "#f6f1e6" },
-    express: { body: "#7e8fb3", hi: "#cfe0ff", lo: "#3d4a6b", tip: "#f2c14e" },
-    ginger: { body: "#f06a8c", hi: "#ffc2d1", lo: "#a8365a", tip: "#fff4f0" },
-  }[th.kind];
-  const L = spec, len = L.len, r0 = spec === FLIPPERS[0] ? 5.2 : 4.6, r1 = spec === FLIPPERS[0] ? 3.3 : 3, left = [];
+  const pal = Object.fromEntries(Object.entries(FL_PAL[def.theme.kind]).map(([k, v]) => [k, rgb(v)]));
+  const len = spec.len, r0 = spec.r0 === undefined ? 5 : spec.r0, r1 = spec.r1 === undefined ? 3.3 : spec.r1;
+  const S = Math.ceil((2 * (len + r0) + 8) * K), C = S / 2, left = [];
   for (let i = 0; i < FL_FRAMES; i++) {
-    const a = L.rest + (L.up - L.rest) * (i / (FL_FRAMES - 1)), ax = Math.cos(a), ay = Math.sin(a);
-    const [c, ctx] = mkCanvas(FL_SIZE, FL_SIZE);
-    for (let y = 0; y < FL_SIZE; y++) for (let x = 0; x < FL_SIZE; x++) {
-      const vx = x + 0.5 - FL_C, vy = y + 0.5 - FL_C;
+    const a = spec.rest + (spec.up - spec.rest) * (i / (FL_FRAMES - 1)), ax = Math.cos(a), ay = Math.sin(a);
+    left.push(raster(S, S, (x, y) => {
+      const vx = (x + 0.5 - C) / K, vy = (y + 0.5 - C) / K;
       const t = Math.max(0, Math.min(1, (vx * ax + vy * ay) / len));
       const rad = r0 + (r1 - r0) * t, qx = vx - ax * len * t, qy = vy - ay * len * t, d = Math.hypot(qx, qy) - rad;
-      if (d > 0) continue;
-      const side = -(qx * -ay + qy * ax); // + toward the "top" face of the bat
-      let col = pal.body;
-      if (d > -1) col = "#0c0d12";
-      else if (side > rad * 0.35) col = pal.hi;
-      else if (side < -rad * 0.4) col = pal.lo;
-      if (t > 0.86 && d <= -1) col = pal.tip;
-      ctx.fillStyle = col; ctx.fillRect(x, y, 1, 1);
-    }
-    left.push(c);
+      if (d > 0.4) return d < 1.3 ? [0, 0, 0, 70] : null; // soft contact shadow
+      if (d > 0) return [0, 0, 0, 160];
+      const side = -(qx * -ay + qy * ax) / rad; // +1 toward the top face
+      let c;
+      if (d > -0.55) c = [12, 13, 18];
+      else if (side > 0.55) c = pal.hi;
+      else if (side > 0.1) c = mix(pal.body, pal.hi, 0.35);
+      else if (side < -0.55) c = pal.lo;
+      else c = pal.body;
+      if (t > 0.88 && d <= -0.55) c = pal.tip;
+      if (t < 0.12 && d <= -0.55) c = mix(c, [255, 255, 255], 0.15);
+      return c;
+    }));
   }
-  return { L: left, R: left.map(flipX), c: FL_C, n: FL_FRAMES };
-}
-
-// ---- centrepiece: Santa on his sleigh behind Rudolph and the team ----
-function reindeer(p, x, y, rudolph, phase) {
-  const br = "#8a5a2b", hi = "#b07a43", lo = "#5e3b1b", ant = "#e8d6a0";
-  // legs (galloping, alternating)
-  const o = phase ? 2 : 0;
-  p.rect(x + 1 + o, y + 11, 2, 6, lo); p.rect(x + 4 - o, y + 11, 2, 6, br);
-  p.rect(x + 11 - o, y + 11, 2, 6, lo); p.rect(x + 14 + o, y + 11, 2, 6, br);
-  p.rect(x + 1 + o, y + 16, 3, 1, "#222"); p.rect(x + 14 + o, y + 16, 3, 1, "#222");
-  p.rect(x, y + 3, 17, 9, br); p.rect(x, y + 3, 17, 2, hi); p.rect(x + 2, y + 10, 13, 2, "#d9c19a");
-  p.rect(x + 16, y + 3, 2, 3, "#fff"); // tail
-  p.rect(x - 2, y - 2, 4, 8, br); p.rect(x - 2, y - 2, 1, 7, hi); // neck
-  p.rect(x - 8, y - 4, 8, 5, br); p.rect(x - 8, y - 4, 8, 1, hi); p.rect(x - 9, y - 2, 3, 3, "#d9c19a"); // head + snout
-  p.px(x - 5, y - 3, "#111"); p.rect(x - 1, y - 6, 2, 3, br); // eye, ear
-  p.line(x - 3, y - 5, x - 4, y - 10, ant, 1); p.line(x - 4, y - 8, x - 7, y - 11, ant, 1); p.line(x - 3, y - 7, x, y - 11, ant, 1); p.line(x - 4, y - 10, x - 2, y - 13, ant, 1);
-  p.rect(x + 3, y + 3, 2, 9, "#d52b2b"); p.rect(x + 10, y + 3, 1, 9, "#e0b04b"); // harness
-  p.px(x + 4, y + 12, "#ffd34d"); p.px(x + 11, y + 12, "#ffd34d");
-  if (rudolph) { p.disc(x - 10, y - 1, 3, "#d11"); p.px(x - 11, y - 2, "#ff9a9a"); }
-}
-
-function sleigh(p, x, y) {
-  // runner
-  p.line(x - 2, y + 22, x + 52, y + 22, "#d9b44a", 2); p.line(x - 2, y + 22, x - 6, y + 14, "#d9b44a", 2); p.disc(x - 7, y + 12, 2, "#d9b44a");
-  p.rect(x + 6, y + 17, 2, 6, "#8a6a1f"); p.rect(x + 36, y + 17, 2, 6, "#8a6a1f");
-  // body
-  p.rect(x, y + 8, 50, 11, "#c0262d"); p.rect(x, y + 8, 50, 2, "#e24a4a"); p.rect(x, y + 17, 50, 2, "#7d1717");
-  p.rect(x - 2, y + 4, 6, 12, "#c0262d"); p.rect(x - 2, y + 4, 6, 2, "#e24a4a");
-  p.rect(x + 2, y + 12, 46, 1, "#e0b04b");
-  p.rect(x, y + 8, 50, 1, "#fff");
-  // sack of gifts
-  p.disc(x + 40, y + 3, 9, "#7a4a1f"); p.rect(x + 31, y + 3, 18, 6, "#7a4a1f"); p.rect(x + 36, y - 6, 8, 3, "#5e3a14");
-  p.rect(x + 33, y - 3, 6, 5, "#2e9a4c"); p.rect(x + 35, y - 3, 1, 5, "#ffd34d");
-  p.rect(x + 40, y - 5, 6, 6, "#3a7bd5"); p.rect(x + 42, y - 5, 1, 6, "#fff");
-  // Santa
-  const sx = x + 16, sy = y + 2;
-  p.rect(sx - 6, sy - 2, 13, 11, "#d52b2b"); p.rect(sx - 6, sy + 4, 13, 2, "#111"); p.rect(sx - 1, sy + 4, 3, 2, "#ffd34d");
-  p.rect(sx - 6, sy - 2, 2, 11, "#fff"); p.rect(sx + 5, sy - 2, 2, 11, "#fff");
-  p.disc(sx, sy - 8, 5, "#f2c19a"); p.rect(sx - 5, sy - 7, 11, 6, "#fff"); p.rect(sx - 3, sy - 9, 7, 2, "#f2c19a");
-  p.px(sx - 2, sy - 10, "#111"); p.px(sx + 2, sy - 10, "#111"); p.px(sx, sy - 8, "#e07a7a");
-  p.tri([sx - 5, sy - 11], [sx + 6, sy - 11], [sx + 7, sy - 22], "#d52b2b"); p.rect(sx - 6, sy - 13, 13, 3, "#fff"); p.disc(sx + 8, sy - 23, 2.5, "#fff");
-  // reins
-  p.line(sx - 8, sy + 1, x - 2, y + 8, "#e0b04b", 1);
-}
-
-function paintCentre(def) {
-  const [c, ctx] = mkCanvas(W, H), p = new Pix(ctx), th = def.theme;
-  // twinkle trail behind the sleigh
-  const r = rng(99);
-  for (let i = 0; i < 26; i++) star(p, Math.round(150 + r() * 60), Math.round(230 + r() * 70), i % 3 ? "rgba(255,240,170,.35)" : "rgba(255,255,255,.7)");
-  // cloud banks
-  for (const [cx, cy, rr] of [[40, 300, 10], [60, 296, 14], [84, 302, 10], [140, 318, 12], [165, 322, 10], [112, 330, 9]]) p.disc(cx, cy, rr, "rgba(255,255,255,.10)");
-  // team: Rudolph then the reindeer, lines to the sleigh
-  const team = [[34, 246], [60, 251], [86, 256], [112, 261]];
-  p.poly([[40, 254], [66, 259], [92, 264], [118, 269], [136, 273]], "#e0b04b", 1);
-  team.forEach(([x, y], i) => reindeer(p, x, y, i === 0, i & 1));
-  sleigh(p, 136, 262);
-  return c;
-}
-
-export function buildBackground(def0, chains0, slings0, def) {
-  const orig = paintBase(def0, chains0, slings0);
-  const [c, ctx] = mkCanvas(W, H), p = new Pix(ctx);
-  // top (arch + lanes), tiled filler for the extra height, then the original lower field
-  ctx.drawImage(orig, 0, 0, W, 152, 0, 0, W, 152);
-  const plain = paintBase(def0, chains0, slings0, true);
-  for (let y = 0; y < DY; y += 24) ctx.drawImage(plain, 0, 180, W, Math.min(24, DY - y), 0, 152 + y, W, Math.min(24, DY - y));
-  ctx.drawImage(orig, 0, 152, W, H0 - 152, 0, 152 + DY, W, H0 - 152);
-  const th = def.theme;
-  for (let y = 200; y < 420; y += 26) p.tri([223, y - 8], [218, y], [228, y], th.gold);
-  // centrepiece art
-  const centre = paintCentre(def);
-  if (def.flip) ctx.drawImage(flipX(centre), 0, 0); else ctx.drawImage(centre, 0, 0);
-  // sleigh lock hole + label
-  const sc = def.scoops[1];
-  p.disc(sc.x, sc.y, sc.r + 2, th.rail2); p.disc(sc.x, sc.y, sc.r, "#05060a"); p.text("LOCK", sc.x, sc.y + sc.r + 4, th.gold, 1, "c");
-  // upper flipper ledge + pivot
-  const [ledge] = [UPPER_LEDGE];
-  const steps = Math.ceil(Math.hypot(ledge.pts[1][0] - ledge.pts[0][0], ledge.pts[1][1] - ledge.pts[0][1]));
-  p.c.fillStyle = "rgba(0,0,0,.4)";
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps, x = ledge.pts[0][0] + (ledge.pts[1][0] - ledge.pts[0][0]) * t, y = ledge.pts[0][1] + (ledge.pts[1][1] - ledge.pts[0][1]) * t;
-    p.c.fillRect(Math.round(x) - 1, Math.round(y) + 1, 4, 3);
-  }
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps, x = ledge.pts[0][0] + (ledge.pts[1][0] - ledge.pts[0][0]) * t, y = ledge.pts[0][1] + (ledge.pts[1][1] - ledge.pts[0][1]) * t;
-    p.c.fillStyle = Math.floor(i / 5) % 2 ? th.rail : th.rail2; p.c.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3);
-  }
-  p.disc(UPPER.x, UPPER.y, 6, "#0a0b10"); p.disc(UPPER.x, UPPER.y, 3, th.gold);
-  return c;
+  return { L: left, R: left.map(flipX), c: C, n: FL_FRAMES };
 }

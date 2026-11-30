@@ -1,147 +1,178 @@
-// Table definitions. All coordinates are logical pixels (y down). Table is 240 x 640.
-export const W = 240, H0 = 640, DY = 240, H = H0 + DY; // H0 = original art height, DY = extra upper playfield
-export const LANE_X = 223;            // plunger lane centre
+// Table definitions. Logical units, y down. Table is W x H; art is rasterised at K px per unit.
+export const W = 224, H = 1160, K = 3;
+export const MIRROR = 208;                 // playfield mirror: x' = 208 - x  (playfield spans x 8..200)
+export const YF = 1040;                    // lower flipper pivot line
+export const LANE_X = 211;                 // plunger lane centre
+export const LANE_FLOOR = H - 28;
+export const LANE_REST_Y = LANE_FLOOR - 6;
+export const DRAIN_Y = H - 48;
 export const BALL_R = 5;
-export const MIRROR = 222;            // playfield mirror axis: x' = 222 - x
+export const mx = x => MIRROR - x;
 
-const mx = x => MIRROR - x;
+const D = Math.PI / 180;
+export const FLIPPERS = [
+  { side: "L", x: 54, y: YF, len: 44, r0: 6.2, r1: 3.9, rest: 27 * D, up: -32 * D },
+  { side: "R", x: mx(54), y: YF, len: 44, r0: 6.2, r1: 3.9, rest: Math.PI - 27 * D, up: Math.PI + 32 * D },
+  { side: "R", upper: true, x: 178, y: 846, len: 34, r0: 5, r1: 3.3, rest: Math.PI - 28 * D, up: Math.PI + 30 * D },
+];
+// left-handed spec used to cut the upper flipper's sprite frames
+export const UPPER_L = { len: 34, r0: 5, r1: 3.3, rest: 28 * D, up: -30 * D };
+export const UPPER_LEDGE = { id: "ledge", pts: [[200, 810], [180, 841]] };
 
-// Geometry shared by every table: outer wall, top arch, plunger lane, in/outlanes, flipper aprons.
-export function baseChains(dy = 0) {
+export function baseChains() {
   const arch = [];
-  for (let i = 0; i <= 28; i++) {
-    const a = Math.PI + (i / 28) * Math.PI;
-    arch.push([120 + 112 * Math.cos(a), 150 + 112 * Math.sin(a)]);
+  for (let i = 0; i <= 36; i++) {
+    const a = Math.PI + (i / 36) * Math.PI;
+    arch.push([115 + 107 * Math.cos(a), 140 + 107 * Math.sin(a)]);
   }
   return [
-    { id: "outer", pts: [[8, 640 + dy], [8, 150], ...arch, [232, 150], [232, 640 + dy]] },
-    { id: "lane", pts: [[214, 640 + dy], [214, 138]] },
-    { id: "deflL", pts: [[14, 119], [46, 150]] },
-    { id: "laneFloor", pts: [[214, 612 + dy], [232, 612 + dy]] },
-    { id: "divL", pts: [[26, 440 + dy], [26, 528 + dy], [68, 562 + dy]] },
-    { id: "divR", pts: [[mx(26), 440 + dy], [mx(26), 528 + dy], [mx(68), 562 + dy]] },
+    { id: "outer", pts: [[8, H], [8, 140], ...arch, [222, 140], [222, H]] },
+    { id: "lane", pts: [[200, H], [200, 150]] },
+    { id: "laneFloor", pts: [[200, LANE_FLOOR], [222, LANE_FLOOR]] },
+    { id: "divL", pts: [[26, YF - 112], [26, YF - 34], [54, YF]] },
+    { id: "divR", pts: [[mx(26), YF - 112], [mx(26), YF - 34], [mx(54), YF]] },
+    { id: "deflL", pts: [[16, 104], [50, 140]] },
+    // inlane-feeding guides in the lower mid field
+    { id: "guideL", pts: [[8, YF - 190], [24, YF - 158]] },
+    { id: "guideR", pts: [[200, YF - 190], [mx(24), YF - 158]] },
   ];
 }
 
-export function baseSlings(dy = 0) {
-  // active face is the first edge A->C; kick along its normal
-  const L = { pts: [[46, 468 + dy], [46, 520 + dy], [66, 532 + dy]], face: [0, 2] };
-  const R = { pts: [[mx(46), 468 + dy], [mx(46), 520 + dy], [mx(66), 532 + dy]], face: [0, 2] };
+export function baseSlings() {
+  const L = { pts: [[44, YF - 104], [44, YF - 52], [66, YF - 42]], face: [0, 2] };
+  const R = { pts: [[mx(44), YF - 104], [mx(44), YF - 52], [mx(66), YF - 42]], face: [0, 2] };
   return [L, R];
 }
 
-export const FLIPPERS = [
-  { side: "L", x: 68, y: 562, len: 36, rest: (28 * Math.PI) / 180, up: (-30 * Math.PI) / 180 },
-  { side: "R", x: 154, y: 562, len: 36, rest: Math.PI - (28 * Math.PI) / 180, up: Math.PI + (30 * Math.PI) / 180 },
+const lanesTop = () => [{ x: 68, y: 92 }, { x: 104, y: 92 }, { x: 140, y: 92 }];
+const lanePosts = () => [[86, 74, 86, 104], [122, 74, 122, 104]];
+const posts = () => [
+  { x: 26, y: YF - 112, r: 3 }, { x: mx(26), y: YF - 112, r: 3 },
+  { x: 64, y: 928, r: 4 }, { x: mx(64), y: 928, r: 4 },
+  { x: 24, y: YF - 158, r: 2.5 }, { x: mx(24), y: YF - 158, r: 2.5 },
 ];
-
-const lanesTop = () => [{ x: 76, y: 104 }, { x: 111, y: 104 }, { x: 146, y: 104 }];
-const lanePosts = () => [[93, 88, 93, 118], [129, 88, 129, 118]];
-
-export const TABLES0 = [
-  {
-    id: "workshop",
-    name: "Santa's Workshop",
-    blurb: "Toy-bench classic: bumpers, elf targets and the Sleigh Ramp",
-    theme: { kind: "workshop", a: "#1c4a34", b: "#16392a", c: "#0f2a1e", rail: "#d52b2b", rail2: "#f6f1e6", gold: "#e0b04b", glow: "#ffd36b", ink: "#f6f1e6" },
-    bumpers: [{ x: 88, y: 196, r: 10 }, { x: 134, y: 196, r: 10 }, { x: 111, y: 238, r: 10 }],
-    scoop0: { x: 111, y: 168, r: 7, label: "CHIMNEY" },
-    targets: { letters: "ELF", side: "L", items: [{ x: 8, y: 290, w: 9, h: 12 }, { x: 8, y: 306, w: 9, h: 12 }, { x: 8, y: 322, w: 9, h: 12 }] },
-    spinner: { x: 40, y: 392, w: 22, label: "TOYS" },
-    ramp: { x: 190, y: 372, r: 11, ox: 160, oy: 134, vx: -6, vy: 5, time: 1.1, label: "SLEIGH RAMP",
-      path: [[190, 372], [206, 300], [206, 220], [190, 160], [160, 134]] },
-    lanes: lanesTop(), lanePosts: lanePosts(),
-    posts: [{ x: 26, y: 440, r: 2.5 }, { x: mx(26), y: 440, r: 2.5 }, { x: 58, y: 420, r: 3 }, { x: mx(58), y: 420, r: 3 }],
-    kickback: { x: 17, y: 540 },
-    missions: [
-      { name: "Wrap the Presents", kind: "bumper", goal: 10, reward: 100000 },
-      { name: "Feed the Reindeer", kind: "lane", goal: 6, reward: 150000 },
-      { name: "Fix the Toy Line", kind: "spinner", goal: 25, reward: 200000 },
-      { name: "Sleigh Run", kind: "ramp", goal: 3, reward: 250000 },
-    ],
-  },
-  {
-    id: "express",
-    name: "North Pole Express",
-    blurb: "Night train on the snowy line: diamond bumpers and a tunnel ramp",
-    theme: { kind: "express", a: "#16284f", b: "#101d3c", c: "#0a1329", rail: "#b9c3d6", rail2: "#7e8aa3", gold: "#f2c14e", glow: "#8fd6ff", ink: "#e8f1ff" },
-    bumpers: [{ x: 111, y: 176, r: 9 }, { x: 78, y: 210, r: 9 }, { x: 144, y: 210, r: 9 }, { x: 111, y: 244, r: 9 }],
-    scoop0: { x: 50, y: 290, r: 7, label: "DEPOT" },
-    targets: { letters: "NOEL", side: "R", items: [{ x: 205, y: 286, w: 9, h: 11 }, { x: 205, y: 300, w: 9, h: 11 }, { x: 205, y: 314, w: 9, h: 11 }, { x: 205, y: 328, w: 9, h: 11 }] },
-    spinner: { x: 111, y: 336, w: 24, label: "WHEEL" },
-    ramp: { x: 32, y: 382, r: 11, ox: 62, oy: 134, vx: 6, vy: 5, time: 1.1, label: "TUNNEL",
-      path: [[32, 382], [20, 300], [20, 220], [34, 160], [62, 134]] },
-    lanes: lanesTop(), lanePosts: lanePosts(),
-    posts: [{ x: 26, y: 440, r: 2.5 }, { x: mx(26), y: 440, r: 2.5 }, { x: 58, y: 420, r: 3 }, { x: mx(58), y: 420, r: 3 }],
-    kickback: { x: 17, y: 540 },
-    missions: [
-      { name: "Stoke the Boiler", kind: "bumper", goal: 12, reward: 100000 },
-      { name: "Clear the Signals", kind: "lane", goal: 6, reward: 150000 },
-      { name: "Load the Cars", kind: "scoop", goal: 2, reward: 200000 },
-      { name: "Through the Tunnel", kind: "ramp", goal: 3, reward: 250000 },
-    ],
-  },
-  {
-    id: "gingerbread",
-    name: "Gingerbread Village",
-    blurb: "Sweet and sticky: gumdrop bumpers, an oven lock and a candy spinner",
-    theme: { kind: "ginger", a: "#7a4a2a", b: "#6a3f23", c: "#4e2c17", rail: "#fff4f0", rail2: "#f06a8c", gold: "#ffd166", glow: "#ffb3c7", ink: "#fff4e0" },
-    bumpers: [{ x: 70, y: 232, r: 10 }, { x: 111, y: 200, r: 10 }, { x: 152, y: 232, r: 10 }, { x: 111, y: 266, r: 8 }],
-    scoop0: { x: 190, y: 304, r: 7, label: "OVEN" },
-    targets: { letters: "YUM", side: "L", items: [{ x: 8, y: 196, w: 9, h: 12 }, { x: 8, y: 212, w: 9, h: 12 }, { x: 8, y: 228, w: 9, h: 12 }] },
-    spinner: { x: 111, y: 166, w: 26, label: "CANDY" },
-    ramp: { x: 32, y: 382, r: 11, ox: 62, oy: 134, vx: 6, vy: 5, time: 1.1, label: "CANDY RUN",
-      path: [[32, 382], [22, 320], [22, 270], [34, 190], [62, 134]] },
-    lanes: lanesTop(), lanePosts: lanePosts(),
-    posts: [{ x: 26, y: 440, r: 2.5 }, { x: mx(26), y: 440, r: 2.5 }, { x: 58, y: 420, r: 3 }, { x: mx(58), y: 420, r: 3 }],
-    kickback: { x: 17, y: 540 },
-    missions: [
-      { name: "Pop the Gumdrops", kind: "bumper", goal: 12, reward: 100000 },
-      { name: "Ice the Cookies", kind: "lane", goal: 6, reward: 150000 },
-      { name: "Spin the Sugar", kind: "spinner", goal: 25, reward: 200000 },
-      { name: "Candy Run", kind: "ramp", goal: 3, reward: 250000 },
-    ],
-  },
-];
-
-
-// ---- build the live (full height) table from the 640px design: lower features drop by DY,
-// the new upper field gets the Santa-and-reindeer centrepiece, extra bumpers and a second lock.
-const D = Math.PI / 180;
-// Upper-right mini flipper (driven by the right button) with a ledge feeding it from the right rail.
-export const UPPER_L = { len: 30, rest: 30 * D, up: -28 * D };            // left-handed spec used for the sprite frames
-export const UPPER = { side: "R", upper: true, x: 188, y: 418, len: 30, rest: Math.PI - 30 * D, up: Math.PI + 28 * D };
-export const UPPER_LEDGE = { id: "ledge", pts: [[214, 382], [190, 413]] };
-export function flippersLive() { return [...FLIPPERS.map(f => ({ ...f, y: f.y + DY })), UPPER]; }
-
-export function makeLive(d) {
-  const flip = d.ramp.x < 111;                       // centrepiece faces away from the ramp rail
-  const X = x => (flip ? MIRROR - x : x);
-  const sy = y => y + DY;
-  const lower = o => ({ ...o, y: sy(o.y) });
-  const rp = d.ramp, k = (sy(rp.y) - rp.oy) / (rp.y - rp.oy);
-  const path = rp.path.map(([x, y], i, a) => (i === a.length - 1 ? [x, y] : [x, rp.oy + (y - rp.oy) * k]));
-  path[0] = [rp.x, sy(rp.y)];
-  const nose = { x: X(25), y: 246, r: 7, rudolph: true };
-  const bumpers = [
-    ...d.bumpers.map(lower),
-    { x: X(58), y: 190, r: 8 }, { x: X(111), y: 174, r: 8 }, { x: X(164), y: 190, r: 8 },
-    nose, { x: X(70), y: 237, r: 6 }, { x: X(97), y: 242, r: 6 }, { x: X(124), y: 247, r: 6 },
-  ];
-  return {
-    ...d,
-    flip,
-    bumpers,
-    scoops: [{ ...lower(d.scoop0), kind: "scoop" }, { x: X(164), y: 277, r: 8, label: "SLEIGH", sleigh: true, kind: "sleigh" }],
-    targets: { ...d.targets, items: d.targets.items.map(lower) },
-    spinner: lower(d.spinner),
-    ramp: { ...rp, x: rp.x, y: sy(rp.y), path },
-    posts: d.posts.map(lower),
-    kickback: lower(d.kickback),
-    centre: { nose: { x: nose.x, y: nose.y }, santa: { x: X(170), y: 252 } },
-  };
+// Catmull-Rom smoothing of a control polyline
+export function smooth(pts, per = 8) {
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+    for (let k = 0; k < per; k++) {
+      const t = k / per, t2 = t * t, t3 = t2 * t;
+      out.push([0, 1].map(a => 0.5 * ((2 * p1[a]) + (-p0[a] + p2[a]) * t + (2 * p0[a] - 5 * p1[a] + 4 * p2[a] - p3[a]) * t2 + (-p0[a] + 3 * p1[a] - 3 * p2[a] + p3[a]) * t3)));
+    }
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
 }
+const rampPaths = {
+  L: [[70, 900], [34, 790], [22, 640], [20, 460], [26, 300], [52, 150]],
+  R: [[138, 900], [174, 790], [186, 640], [188, 460], [182, 300], [156, 150]],
+};
+const ramps = (a, b) => [
+  { id: 0, x: 70, y: 900, r: 12, ox: 52, oy: 152, vx: 8, vy: 6, time: 1.25, label: a, path: smooth(rampPaths.L) },
+  { id: 1, x: 138, y: 900, r: 12, ox: 156, oy: 152, vx: -8, vy: 6, time: 1.25, label: b, path: smooth(rampPaths.R) },
+];
+const common = () => ({
+  lanes: lanesTop(), lanePosts: lanePosts(), posts: posts(),
+  inlanes: [{ x: 35, y: YF - 70 }, { x: mx(35), y: YF - 70 }],
+  kickbacks: [{ x: 17, y: YF - 20, side: "L" }, { x: mx(17), y: YF - 20, side: "R" }],
+  // centrepiece: Santa's sleigh with the reindeer team led by Rudolph
+  centre: { y: 330 },
+});
+const centreBumpers = () => [
+  { x: 36, y: 311, r: 8, rudolph: true },
+  { x: 80, y: 324, r: 6 }, { x: 106, y: 329, r: 6 }, { x: 132, y: 334, r: 6 },
+];
+const sleighSaucer = () => ({ x: 172, y: 368, r: 9, kind: "sleigh", label: "LOCK" });
 
-export const TABLES = TABLES0.map(makeLive);
+export const TABLES = [
+  {
+    id: "workshop", name: "Santa's Workshop",
+    blurb: "Toy-bench classic: Rudolph's nose, two ramps, elf targets and a mystery saucer",
+    theme: { kind: "workshop", a: "#1f5238", b: "#1a4430", c: "#10281d", rail: "#d52b2b", rail2: "#f6f1e6", gold: "#e8b84a", glow: "#ffd36b", ink: "#f6f1e6" },
+    ...common(),
+    bumpers: [
+      { x: 66, y: 196, r: 12 }, { x: 142, y: 196, r: 12 }, { x: 104, y: 236, r: 12 },
+      ...centreBumpers(),
+      { x: 78, y: 556, r: 10 }, { x: 130, y: 556, r: 10 }, { x: 104, y: 508, r: 9 },
+      { x: 62, y: 780, r: 10 }, { x: 146, y: 780, r: 10 }, { x: 104, y: 828, r: 9 },
+    ],
+    saucers: [{ x: 104, y: 160, r: 9, kind: "chimney", label: "CHIMNEY" }, sleighSaucer(), { x: 104, y: 650, r: 9, kind: "mystery", label: "MYSTERY" }],
+    banks: [
+      { drop: true, letters: "ELF", items: [{ x: 30, y: 470, w: 11, h: 14 }, { x: 30, y: 487, w: 11, h: 14 }, { x: 30, y: 504, w: 11, h: 14 }] },
+      { drop: false, letters: "JOY", items: [{ x: 167, y: 470, w: 11, h: 14 }, { x: 167, y: 487, w: 11, h: 14 }, { x: 167, y: 504, w: 11, h: 14 }] },
+    ],
+    spinners: [{ x: 50, y: 604, w: 26, label: "TOYS" }, { x: 158, y: 604, w: 26, label: "ELVES" }],
+    ramps: ramps("SLEIGH RAMP", "NORTH ORBIT"),
+    stars: [{ x: 104, y: 462 }, { x: 54, y: 520 }, { x: 154, y: 520 }, { x: 62, y: 700 }, { x: 146, y: 700 }, { x: 104, y: 790 }, { x: 104, y: 868 }],
+    mover: { x0: 46, x1: 162, y: 722, r: 8, period: 7, kind: "soldier", label: "NUTCRACKER" },
+    missions: [
+      { name: "Wrap the Presents", kind: "bumper", goal: 12, reward: 100000 },
+      { name: "Feed the Reindeer", kind: "lane", goal: 6, reward: 150000 },
+      { name: "Fix the Toy Line", kind: "spinner", goal: 30, reward: 200000 },
+      { name: "Sleigh Run", kind: "ramp", goal: 4, reward: 250000 },
+      { name: "Elf Patrol", kind: "target", goal: 6, reward: 200000 },
+      { name: "Star Chain", kind: "star", goal: 7, reward: 300000 },
+    ],
+  },
+  {
+    id: "express", name: "North Pole Express",
+    blurb: "Night train on the snowy line: diamond bumpers, loop ramps and a runaway train",
+    theme: { kind: "express", a: "#1a2f5c", b: "#132547", c: "#0a1329", rail: "#bcc7da", rail2: "#7e8aa3", gold: "#f4c552", glow: "#8fd6ff", ink: "#e8f1ff" },
+    ...common(),
+    bumpers: [
+      { x: 104, y: 192, r: 11 }, { x: 68, y: 226, r: 11 }, { x: 140, y: 226, r: 11 }, { x: 104, y: 260, r: 11 },
+      ...centreBumpers(),
+      { x: 76, y: 566, r: 10 }, { x: 132, y: 566, r: 10 }, { x: 104, y: 520, r: 9 },
+      { x: 62, y: 786, r: 10 }, { x: 146, y: 786, r: 10 }, { x: 104, y: 832, r: 9 },
+    ],
+    saucers: [{ x: 56, y: 160, r: 9, kind: "chimney", label: "WATER TOWER" }, sleighSaucer(), { x: 104, y: 640, r: 9, kind: "mystery", label: "DEPOT" }],
+    banks: [
+      { drop: true, letters: "NOEL", items: [{ x: 167, y: 466, w: 11, h: 13 }, { x: 167, y: 481, w: 11, h: 13 }, { x: 167, y: 496, w: 11, h: 13 }, { x: 167, y: 511, w: 11, h: 13 }] },
+      { drop: false, letters: "TRN", items: [{ x: 30, y: 470, w: 11, h: 14 }, { x: 30, y: 487, w: 11, h: 14 }, { x: 30, y: 504, w: 11, h: 14 }] },
+    ],
+    spinners: [{ x: 52, y: 596, w: 26, label: "WHEEL" }, { x: 156, y: 596, w: 26, label: "SIGNAL" }],
+    ramps: ramps("TUNNEL", "LOOP LINE"),
+    stars: [{ x: 104, y: 456 }, { x: 52, y: 556 }, { x: 156, y: 556 }, { x: 62, y: 706 }, { x: 146, y: 706 }, { x: 104, y: 800 }, { x: 104, y: 872 }],
+    mover: { x0: 46, x1: 162, y: 724, r: 8, period: 6.5, kind: "train", label: "RUNAWAY" },
+    missions: [
+      { name: "Stoke the Boiler", kind: "bumper", goal: 14, reward: 100000 },
+      { name: "Clear the Signals", kind: "lane", goal: 6, reward: 150000 },
+      { name: "Spin the Wheels", kind: "spinner", goal: 30, reward: 200000 },
+      { name: "Through the Tunnel", kind: "ramp", goal: 4, reward: 250000 },
+      { name: "Load the Cars", kind: "target", goal: 6, reward: 200000 },
+      { name: "All Aboard", kind: "star", goal: 7, reward: 300000 },
+    ],
+  },
+  {
+    id: "gingerbread", name: "Gingerbread Village",
+    blurb: "Sweet and sticky: gumdrop bumpers, oven lock and a gingerbread man on the run",
+    theme: { kind: "ginger", a: "#7e4c2b", b: "#6c4024", c: "#4a2916", rail: "#fff4f0", rail2: "#f06a8c", gold: "#ffd166", glow: "#ffb3c7", ink: "#fff4e0" },
+    ...common(),
+    bumpers: [
+      { x: 64, y: 204, r: 12 }, { x: 144, y: 204, r: 12 }, { x: 104, y: 178, r: 11 }, { x: 104, y: 244, r: 12 },
+      ...centreBumpers(),
+      { x: 76, y: 560, r: 10 }, { x: 132, y: 560, r: 10 }, { x: 104, y: 520, r: 9 },
+      { x: 60, y: 784, r: 10 }, { x: 148, y: 784, r: 10 }, { x: 104, y: 830, r: 9 },
+    ],
+    saucers: [{ x: 160, y: 170, r: 9, kind: "chimney", label: "OVEN" }, sleighSaucer(), { x: 104, y: 654, r: 9, kind: "mystery", label: "CANDY JAR" }],
+    banks: [
+      { drop: true, letters: "YUM", items: [{ x: 30, y: 470, w: 11, h: 14 }, { x: 30, y: 487, w: 11, h: 14 }, { x: 30, y: 504, w: 11, h: 14 }] },
+      { drop: false, letters: "GUM", items: [{ x: 167, y: 470, w: 11, h: 14 }, { x: 167, y: 487, w: 11, h: 14 }, { x: 167, y: 504, w: 11, h: 14 }] },
+    ],
+    spinners: [{ x: 50, y: 608, w: 26, label: "SUGAR" }, { x: 158, y: 608, w: 26, label: "CANDY" }],
+    ramps: ramps("CANDY RUN", "ICING LOOP"),
+    stars: [{ x: 104, y: 468 }, { x: 52, y: 524 }, { x: 156, y: 524 }, { x: 62, y: 704 }, { x: 146, y: 704 }, { x: 104, y: 796 }, { x: 104, y: 870 }],
+    mover: { x0: 46, x1: 162, y: 724, r: 8, period: 7.5, kind: "cookie", label: "RUN RUN" },
+    missions: [
+      { name: "Pop the Gumdrops", kind: "bumper", goal: 14, reward: 100000 },
+      { name: "Ice the Cookies", kind: "lane", goal: 6, reward: 150000 },
+      { name: "Spin the Sugar", kind: "spinner", goal: 30, reward: 200000 },
+      { name: "Candy Run", kind: "ramp", goal: 4, reward: 250000 },
+      { name: "Bake the Batch", kind: "target", goal: 6, reward: 200000 },
+      { name: "Sprinkle Chain", kind: "star", goal: 7, reward: 300000 },
+    ],
+  },
+];
+
 export function getTable(id) { return TABLES.find(t => t.id === id) || TABLES[0]; }
-export function getTable0(id) { return TABLES0.find(t => t.id === id) || TABLES0[0]; }

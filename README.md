@@ -5,7 +5,7 @@ Christmas-themed, mobile-first 3D pinball (Three.js + Planck.js), served from a 
 ## Tables
 Pick a table on the title screen:
 - **3D** – the original Three.js Santa's Workshop table.
-- **Retro 2D** (Pinball Dreams / Fantasies style, pixel-art sprites, scrolling full-height table): *Santa's Workshop*, *North Pole Express*, *Gingerbread Village*. Each has Santa's sleigh and the reindeer team led by Rudolph as the centrepiece (Rudolph's nose is a bumper, the sleigh seat is the 3-ball multiball lock), plus an upper-right mini flipper, ramp, spinner, drop-target bank, rollover lanes, kickback and missions.
+- **Retro 2D** (Pinball Dreams / Fantasies style, hi-res pixel-art sprites, 224×1160 scrolling table with a dynamic zoom camera): *Santa's Workshop*, *North Pole Express*, *Gingerbread Village*. Santa's sleigh and the reindeer team led by Rudolph are the centrepiece (Rudolph's nose is a bumper, the sleigh saucer is the 3-ball multiball lock). Each table has 10+ bumpers, 44-unit flippers plus an upper-right mini flipper, two ramps, three saucers (incl. a mystery award), a drop bank and a stand-up bank, two spinners, a moving target, star and inlane rollovers, two kickbacks, top lanes and missions.
 
 ## Layout
 - `src2d/` – source of the 2D tables (planck physics, procedural pixel art, rules, UI). `npm run build2d` bundles it to `public/sprite2d.js` (committed, so deploys need no build step)

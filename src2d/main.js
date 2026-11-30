@@ -1,10 +1,8 @@
 // Jingle Flip 2D sprite tables: UI glue, rendering, input and sound.
 import { Engine, PPM } from "./engine.js";
-import { TABLES, W, H, UPPER_L, FLIPPERS } from "./tables.js";
-import { Pix, mkCanvas } from "./pix.js";
-import { buildBackground, paintRamp, ballSprite, shadowSprite, bumperSprites, flipperSprites } from "./art.js";
-import { TABLES0 } from "./tables.js";
-import { baseChains, baseSlings } from "./tables.js";
+import { TABLES, W, H, K, YF, UPPER_L, FLIPPERS, LANE_FLOOR } from "./tables.js";
+import { Pix } from "./pix.js";
+import { buildBackground, paintRamp, ballSprite, shadowSprite, bumperSprites, flipperSprites, TEAM, SLEIGH } from "./art.js";
 
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString("en-US");
@@ -54,30 +52,30 @@ const SFX = {
 const vib = n => { try { navigator.vibrate && navigator.vibrate(n); } catch (e) {} };
 
 // ---------- state ----------
-const G = { active: false, def: null, eng: null, art: null, paused: false, held: new Map(), pulling: false, pull: 0, camY: 0, popups: [], parts: [], t: 0, last: 0, raf: 0, toastT: 0, doneShown: false };
+const G = { active: false, def: null, eng: null, art: null, paused: false, held: new Map(), pulling: false, pull: 0, popups: [], parts: [], t: 0, last: 0, raf: 0, toastT: 0, doneShown: false,
+  cam: { x: 0, y: 0, z: 1 }, punch: 0, sw: 360, sh: 640, dpr: 1, z0: 1, snow: [] };
 let sel = "3d";
 try { const v = localStorage.getItem(SEL_KEY); if (TABLE_IDS.includes(v)) sel = v; } catch (e) {}
 
-const artCache = {};
+let artCache = {};
 function getArt(id) {
   if (artCache[id]) return artCache[id];
-  const def = TABLES.find(t => t.id === id), def0 = TABLES0.find(t => t.id === id);
-  const a = {
-    bg: buildBackground(def0, baseChains(0), baseSlings(0), def),
-    ramp: paintRamp(def), ball: ballSprite(), shadow: shadowSprite(),
+  artCache = {}; // keep only one table's hi-res art in memory
+  const def = TABLES.find(t => t.id === id);
+  return (artCache[id] = {
+    bg: buildBackground(def), ramp: paintRamp(def), ball: ballSprite(), shadow: shadowSprite(),
     bumpers: bumperSprites(def), fl: flipperSprites(def, FLIPPERS[0]), flU: flipperSprites(def, UPPER_L),
-  };
-  return (artCache[id] = a);
+  });
 }
 
 // ---------- DOM ----------
-let canvas, ctx, pix, Hv = 400, scale = 2;
+let canvas, ctx, pix;
 function ensureCanvas() {
   if (canvas) return;
   canvas = document.createElement("canvas"); canvas.id = "pb2d"; canvas.setAttribute("aria-label", "2D pinball table");
-  canvas.style.cssText = "position:absolute;top:0;display:none;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none;";
+  canvas.style.cssText = "position:absolute;top:0;left:0;display:none;touch-action:none;";
   $("stage").insertBefore(canvas, $("gl").nextSibling);
-  ctx = canvas.getContext("2d"); ctx.imageSmoothingEnabled = false; pix = new Pix(ctx);
+  ctx = canvas.getContext("2d"); pix = new Pix(ctx, K);
   const st = document.createElement("style");
   st.textContent = `
     .mode2d #pads{display:none}.mode2d #viewBtn{display:none}.mode2d #gl{display:none}.mode2d #pb2d{display:block!important}
@@ -93,13 +91,12 @@ function ensureCanvas() {
 
 function layout() {
   if (!canvas) return;
-  const st = $("stage"), sw = Math.max(1, st.clientWidth), sh = Math.max(1, st.clientHeight);
-  scale = Math.min(sw / W, sh / 300);
-  Hv = Math.min(H, Math.max(150, Math.ceil(sh / scale)));
-  canvas.width = W; canvas.height = Hv;
-  canvas.style.width = W * scale + "px"; canvas.style.height = Hv * scale + "px";
-  canvas.style.left = Math.max(0, (sw - W * scale) / 2) + "px";
-  ctx.imageSmoothingEnabled = false;
+  const st = $("stage"), sw = Math.max(1, st.clientWidth), sh = Math.max(1, st.clientHeight), dpr = Math.min(window.devicePixelRatio || 1, 2);
+  G.sw = sw; G.sh = sh; G.dpr = dpr;
+  G.z0 = Math.min(sw / W, sh / 360);       // css px per logical unit at zoom 1
+  canvas.width = Math.round(sw * dpr); canvas.height = Math.round(sh * dpr);
+  canvas.style.width = sw + "px"; canvas.style.height = sh + "px";
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
 }
 
 function toast(txt, ms = 1600) {
@@ -120,7 +117,8 @@ function start(id) {
   window.__jf2dActive = true;
   $("app").classList.add("mode2d");
   hideCard(); layout();
-  G.camY = H - Hv; G.last = performance.now();
+  snapCam(); G.last = performance.now();
+  if (!G.snow.length) for (let i = 0; i < 140; i++) G.snow.push({ x: Math.random() * W, y: Math.random() * H, s: 0.5 + Math.random(), d: Math.random() * 6.28 });
   $("score").textContent = "0"; $("ballN").textContent = "1/3"; $("mult").textContent = "×1";
   window.JFLB && JFLB.start();
   toast(def.name.toUpperCase(), 1500);
@@ -180,7 +178,7 @@ function onEvent(type, d) {
   const e = G.eng;
   switch (type) {
     case "bumper": SFX.bumper(); vib(8); burst(e.def.bumpers[d.i], 6); break;
-    case "rudolph": SFX.rudolph(); vib(14); burst(e.def.bumpers[d.i], 12, "#ff5a5a"); toast("RUDOLPH!", 700); break;
+    case "rudolph": SFX.rudolph(); vib(14); G.punch = 0.18; burst(e.def.bumpers[d.i], 12, "#ff5a5a"); toast("RUDOLPH!", 700); break;
     case "sling": SFX.sling(); vib(6); break;
     case "flip": SFX.flip(); break;
     case "target": SFX.target(); vib(8); break;
@@ -188,21 +186,28 @@ function onEvent(type, d) {
     case "lane": SFX.lane(); break;
     case "lanesDone": SFX.mission(); toast(`LANES COMPLETE · ×${e.mult}`, 1600); break;
     case "spin": SFX.spin(); break;
-    case "ramp": SFX.ramp(); toast(e.def.ramp.label, 900); break;
-    case "scoop": SFX.scoop(); break;
+    case "ramp": SFX.ramp(); G.punch = 0.25; toast(e.def.ramps[d.i].label, 900); break;
+    case "scoop": SFX.scoop(); G.punch = 0.2; break;
+    case "mystery": SFX.mission(); G.punch = 0.3; toast("MYSTERY · " + d.text, 2000); break;
+    case "mover": SFX.target(); vib(10); G.punch = 0.12; break;
+    case "star": SFX.lane(); break;
+    case "starsDone": SFX.mission(); G.punch = 0.3; toast("STAR CHAIN COMPLETE! 20,000", 1800); break;
+    case "inlane": SFX.lane(); break;
+    case "inlanesDone": SFX.mission(); toast(`INLANES · MULTIPLIER ×${e.mult}`, 1500); break;
+    case "standup": SFX.mission(); G.punch = 0.2; toast(`${d.letters.split("").join("-")}! KICKBACKS LIT`, 1800); break;
     case "lock": SFX.lock(); toast(`SLEIGH LOCK ${d.n}/3`, 1600); break;
-    case "multiball": SFX.multiball(); toast("SLEIGH RIDE MULTIBALL!", 2400); break;
+    case "multiball": SFX.multiball(); G.punch = 0.4; toast("SLEIGH RIDE MULTIBALL!", 2400); break;
     case "multiballEnd": toast("MULTIBALL OVER", 1200); break;
     case "eject": SFX.eject(); break;
     case "launch": SFX.launch(); break;
     case "drain": SFX.drain(); break;
     case "save": SFX.save(); toast("BALL SAVED", 1400); break;
-    case "kickback": SFX.save(); toast("KICKBACK!", 1000); break;
+    case "kickback": SFX.save(); G.punch = 0.2; toast("KICKBACK!", 1000); break;
     case "tilt": SFX.tilt(); toast("TILT!", 1800); break;
     case "nudge": vib(20); break;
     case "mission": SFX.mission(); toast(`${d.name.toUpperCase()} +${fmt(d.reward)}`, 2200); break;
     case "bonus": SFX.bonus(); toast(d.bonus ? `BONUS ${fmt(d.bonus)}  (${d.presents} × 500 × ${d.mult})` : "TILT · NO BONUS", 2400); break;
-    case "serve": G.camY = H - Hv; break;
+    case "serve": snapCam(); break;
     case "popup": G.popups.push({ x: d.x, y: d.y, v: d.v, t: 0 }); break;
     case "over": gameOver(d.score); break;
   }
@@ -285,84 +290,162 @@ function onKeyUp(e) {
 }
 
 // ---------- render ----------
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function flipFrame(f, set) {
-  const k = Math.max(0, Math.min(1, (f.angle - f.rest) / (f.up - f.rest)));
+  const k = clamp((f.angle - f.rest) / (f.up - f.rest), 0, 1);
   return (f.side === "L" ? set.L : set.R)[Math.round(k * (set.n - 1))];
+}
+function viewW() { return G.sw / (G.z0 * G.cam.z); }
+function viewH() { return G.sh / (G.z0 * G.cam.z); }
+function camTarget() {
+  const e = G.eng, play = e.balls.filter(b => b.state !== "scoop");
+  let z = 1, fx = W / 2, fy = H;
+  if (e.state === "play" && play.length) {
+    const lead = play.reduce((a, b) => (b.ry > a.ry ? b : a));
+    let vy = 0, sp = 0;
+    if (lead.state === "play") { const v = lead.body.getLinearVelocity(); vy = v.y * 16; sp = Math.hypot(v.x, v.y); }
+    fx = lead.rx; fy = lead.ry + clamp(vy * 0.12, -70, 40);
+    z = 1 + 0.55 * clamp((40 - sp) / 30, 0, 1);
+    if (lead.ry > YF - 220) z = Math.max(z, 1.4);
+    if (lead.state === "ramp") z = 1.25;
+    if (play.length > 1) { const top = play.reduce((a, b) => (b.ry < a.ry ? b : a)); fy = (top.ry + lead.ry) / 2; fx = (top.rx + lead.rx) / 2; z = Math.min(z, 1.05); }
+  } else if (e.state === "bonus") { fy = YF - 60; z = 1.2; fx = W / 2; }
+  return { z, fx, fy };
+}
+function placeCam(c, z, fx, fy) {
+  c.z = z; const vw = viewW(), vh = viewH();
+  c.x = vw >= W ? (W - vw) / 2 : clamp(fx - vw / 2, 0, W - vw);
+  c.y = vh >= H ? (H - vh) / 2 : clamp(fy - vh / 2, 0, H - vh);
+}
+function snapCam() {
+  if (!G.eng) return;
+  const c = G.cam; c.z = 1; placeCam(c, 1, W / 2, H);
+}
+
+function drawStar(p, x, y, col) { p.rect(x - 0.5, y - 3, 1, 6, col); p.rect(x - 3, y - 0.5, 6, 1, col); p.rect(x - 1.5, y - 1.5, 3, 3, col); }
+
+function drawMover(p, m, th, t) {
+  const x = m.x, y = m.y, f = m.pulse > 0.3;
+  p.disc(x, y + 6, 7, "rgba(0,0,0,.35)");
+  if (m.kind === "soldier") {
+    p.rect(x - 4, y - 3, 9, 11, f ? "#fff" : "#d52b2b"); p.rect(x - 4, y + 3, 9, 1, "#e8b84a");
+    p.rect(x - 3, y - 8, 7, 5, "#f2c19a"); p.rect(x - 4, y - 14, 9, 6, "#222"); p.rect(x - 4, y - 9, 9, 1, "#e8b84a");
+    p.px(x - 2, y - 6, "#111"); p.px(x + 1, y - 6, "#111");
+    const sw = Math.round(Math.sin(t * 9) * 1.4);
+    p.rect(x - 7, y - 2 + sw, 3, 6, "#d52b2b"); p.rect(x + 5, y - 2 - sw, 3, 6, "#d52b2b");
+    p.rect(x - 3, y + 8, 3, 3, "#2a3a6a"); p.rect(x + 1, y + 8, 3, 3, "#2a3a6a");
+  } else if (m.kind === "train") {
+    p.rect(x - 8, y - 5, 17, 10, f ? "#fff" : "#b02a2a"); p.rect(x - 8, y - 5, 17, 2, "#e24a4a");
+    p.rect(x - 6, y - 10, 6, 6, "#262c3f"); p.rect(x + 2, y - 8, 6, 4, "#ffd24a");
+    p.disc(x - 5, y + 6, 3, "#101520"); p.disc(x + 5, y + 6, 3, "#101520"); p.disc(x - 5, y + 6, 1.2, "#b9c3d6"); p.disc(x + 5, y + 6, 1.2, "#b9c3d6");
+    p.disc(x - 4, y - 14 - Math.sin(t * 5) * 2, 2.5, "rgba(255,255,255,.6)");
+  } else {
+    const b = f ? "#fff" : "#c47a3a";
+    p.disc(x, y - 6, 3.4, b); p.rect(x - 6, y - 3, 13, 3, b); p.rect(x - 3.5, y, 8, 6, b);
+    const lg = Math.round(Math.sin(t * 10) * 1.5);
+    p.rect(x - 4, y + 6, 3, 4 + lg, b); p.rect(x + 1, y + 6, 3, 4 - lg, b);
+    p.px(x - 1, y - 7, "#fff"); p.px(x + 1, y - 7, "#fff"); p.line(x - 1, y - 4.2, x + 1, y - 4.2, "#ff4d6d", 0.7); p.px(x, y + 1, "#ff4d6d"); p.px(x, y + 3, "#ff4d6d");
+  }
 }
 
 function draw(dt) {
-  const e = G.eng, d = G.def, th = d.theme, A = G.art;
+  const e = G.eng, d = G.def, th = d.theme, A = G.art, p = pix, c = G.cam, t = G.t;
   // camera
-  let target = H - Hv;
-  const play = e.balls.filter(b => b.state !== "scoop");
-  if (e.state === "play" && play.length) {
-    const lowest = play.reduce((a, b) => (b.ry > a.ry ? b : a));
-    const vy = lowest.body && lowest.state === "play" ? lowest.body.getLinearVelocity().y * PPM * 0.12 : 0;
-    target = Math.max(0, Math.min(H - Hv, lowest.ry + vy - Hv * 0.62));
-  }
-  G.camY += (target - G.camY) * Math.min(1, dt * 5);
-  const cy = Math.round(G.camY);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(A.bg, 0, cy, W, Hv, 0, 0, W, Hv);
-  ctx.setTransform(1, 0, 0, 1, 0, -cy);
-  const t = G.t, p = pix;
+  const tg = camTarget(), kz = 1 - Math.exp(-dt * 2.2), kp = 1 - Math.exp(-dt * 4.5);
+  G.punch = Math.max(0, G.punch - dt * 0.8);
+  const nz = c.z + (tg.z + G.punch - c.z) * kz;
+  c.z = nz;
+  const vw = viewW(), vh = viewH();
+  const ty = vh >= H ? (H - vh) / 2 : clamp(tg.fy - vh / 2, 0, H - vh), tx = vw >= W ? (W - vw) / 2 : clamp(tg.fx - vw / 2, 0, W - vw);
+  c.x += (tx - c.x) * kp; c.y += (ty - c.y) * kp;
+  const zc = G.z0 * c.z * G.dpr;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#05060a"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(zc / K, 0, 0, zc / K, -c.x * zc, -c.y * zc);
+  ctx.drawImage(A.bg, 0, 0);
 
-  // lane lights
-  d.lanes.forEach((l, i) => { if (e.lit[i]) { p.disc(l.x, l.y, 3, th.glow); p.disc(l.x, l.y, 1.4, "#fff"); } else if (Math.floor(t * 2) % 2 === i % 2 && e.state === "ready") p.disc(l.x, l.y, 2, "#3a4660"); });
-  // targets
-  e.targets.forEach((tg, i) => {
-    const L = d.targets.letters[i], x = tg.x, y = tg.y;
-    if (tg.down) { p.rect(x + 1, y + 3, tg.w - 2, tg.h - 6, "#1a1210"); return; }
-    p.rect(x, y, tg.w, tg.h, tg.pulse > 0.2 ? "#fff" : th.gold); p.rect(x, y, tg.w, 1, "#fff6c8"); p.rect(x, y + tg.h - 1, tg.w, 1, "#8a6a1f");
-    p.text(L, x + Math.floor(tg.w / 2) - 1, y + Math.floor(tg.h / 2) - 2, "#2a1408", 1);
+  // bulbs chasing round the arch + top-lane lights
+  for (let i = 0; i < 17; i++) {
+    const a = Math.PI + 0.12 + (i / 16) * (Math.PI - 0.24), bx = 115 + 99 * Math.cos(a), by = 140 + 99 * Math.sin(a);
+    const on = ((t * 5 - i * 0.5) % 4 + 4) % 4 < 1.4, col = ["#ff4a4a", "#ffd24a", "#5bd678", "#5aa8ff"][i % 4];
+    p.disc(bx, by, 2.4, "#0d1018"); if (on) { ctx.globalAlpha = 0.35; p.disc(bx, by, 4.4, col); ctx.globalAlpha = 1; p.disc(bx, by, 2.1, col); p.px(bx - 1, by - 1, "#fff"); } else p.disc(bx, by, 1.6, shadeBulb(col));
+  }
+  d.lanes.forEach((l, i) => {
+    if (e.lit[i]) { ctx.globalAlpha = 0.4; p.disc(l.x, l.y, 6, th.glow); ctx.globalAlpha = 1; p.disc(l.x, l.y, 3.6, th.glow); p.disc(l.x, l.y, 1.8, "#fff"); }
+    else if (Math.floor(t * 2) % 2 === i % 2 && e.state === "ready") p.disc(l.x, l.y, 2.6, "#3a4660");
   });
-  // spinner
-  { const s = d.spinner, ph = Math.abs(Math.sin(e.spinAngle)), w = Math.max(1, Math.round(s.w * ph));
-    p.rect(s.x - s.w / 2, s.y - 1, s.w, 3, "rgba(0,0,0,.4)");
-    p.rect(s.x - w / 2, s.y - 1, w, 3, th.gold); p.rect(s.x - w / 2, s.y - 1, w, 1, "#fff6c8"); }
-  // lock / kickback lights
-  d.scoops.forEach((sc, i) => { if (sc.sleigh) for (let k = 0; k < 3; k++) p.disc(sc.x - 8 + k * 8, sc.y - sc.r - 6, 2, k < e.locked ? th.glow : "#2a3042"); });
-  if (e.kickback) { const on = Math.floor(t * 4) % 2; p.tri([d.kickback.x, d.kickback.y - 12], [d.kickback.x - 4, d.kickback.y - 4], [d.kickback.x + 4, d.kickback.y - 4], on ? "#ff6a4a" : "#a33"); }
+  // star + inlane rollovers
+  d.stars.forEach((s, i) => { if (e.starLit[i]) { ctx.globalAlpha = 0.4; p.disc(s.x, s.y, 6, th.glow); ctx.globalAlpha = 1; drawStar(p, s.x, s.y, "#fff6c8"); } else if ((Math.floor(t * 3) + i) % 7 === 0) drawStar(p, s.x, s.y, "#5a6a8a"); });
+  d.inlanes.forEach((l, i) => { if (e.inlit[i]) { ctx.globalAlpha = 0.4; p.disc(l.x, l.y, 6, th.glow); ctx.globalAlpha = 1; p.disc(l.x, l.y, 3.4, th.glow); p.disc(l.x, l.y, 1.5, "#fff"); } });
+  // targets
+  e.targets.forEach(tg2 => {
+    const x = tg2.x, y = tg2.y;
+    if (tg2.down) { p.rect(x + 1, y + 3, tg2.w - 2, tg2.h - 6, "#1a1210"); return; }
+    const base = tg2.drop ? th.gold : (tg2.lit ? "#fff6c8" : "#5fb0ff");
+    p.rect(x, y, tg2.w, tg2.h, tg2.pulse > 0.2 ? "#fff" : base); p.rect(x, y, tg2.w, 1.2, "rgba(255,255,255,.7)"); p.rect(x, y + tg2.h - 1.2, tg2.w, 1.2, "rgba(0,0,0,.35)");
+    p.text(tg2.letter, x + tg2.w / 2 - 1.5, y + tg2.h / 2 - 2.5, "#2a1408", 1);
+  });
+  // spinners
+  d.spinners.forEach((s, i) => { const ph = Math.abs(Math.sin(e.spinners[i].ang)), w = Math.max(1, s.w * ph);
+    p.rect(s.x - w / 2, s.y - 1.5, w, 3, th.gold); p.rect(s.x - w / 2, s.y - 1.5, w, 1, "#fff6c8"); });
+  // moving target
+  drawMover(p, e.mover, th, t);
+  // saucer glow / sleigh lock lamps
+  d.saucers.forEach((sc, i) => {
+    if (e.saucerPulse[i] > 0) { ctx.globalAlpha = e.saucerPulse[i] * 0.6; p.disc(sc.x, sc.y, sc.r + 5, th.glow); ctx.globalAlpha = 1; }
+    if (sc.kind === "sleigh") for (let k = 0; k < 3; k++) { p.disc(sc.x - 8 + k * 8, sc.y - sc.r - 6, 3, "#0d1018"); p.disc(sc.x - 8 + k * 8, sc.y - sc.r - 6, 2.2, k < e.locked ? th.glow : "#2a3042"); }
+  });
+  // kickback arrows
+  d.kickbacks.forEach(k => { if (e.kick[k.side]) { const on = Math.floor(t * 4) % 2; p.tri([k.x, k.y - 16], [k.x - 5, k.y - 7], [k.x + 5, k.y - 7], on ? "#ff6a4a" : "#a33"); } });
   // slings
-  e.slings.forEach(s => { if (s.pulse > 0.3) p.line(s.a[0], s.a[1], s.a[0] + s.n[0] * -1, s.a[1], "#fff", 2); });
+  e.slings.forEach(s => { if (s.pulse > 0.3) p.line(s.a[0], s.a[1], s.a[0] - s.n[0] * 1.5, s.a[1] - s.n[1] * 1.5, "#fff", 2.4); });
   // bumpers (+ Rudolph's nose glow)
   d.bumpers.forEach((b, i) => {
-    const fr = A.bumpers[i][e.bumperPulse[i] > 0.25 ? 1 : 0], c = fr.width / 2;
-    if (b.rudolph) { const g = 0.5 + 0.5 * Math.sin(t * 5); ctx.globalAlpha = 0.18 + 0.2 * g + e.bumperPulse[i] * 0.4; p.disc(b.x, b.y, b.r + 6, "#ff3b3b"); ctx.globalAlpha = 1; }
-    ctx.drawImage(fr, Math.round(b.x - c), Math.round(b.y - c));
+    const fr = A.bumpers[i][e.bumperPulse[i] > 0.25 ? 1 : 0];
+    if (b.rudolph) { const g = 0.5 + 0.5 * Math.sin(t * 5); ctx.globalAlpha = 0.2 + 0.2 * g + e.bumperPulse[i] * 0.4; p.disc(b.x, b.y, b.r + 7, "#ff3b3b"); ctx.globalAlpha = 1; }
+    ctx.drawImage(fr, Math.round(b.x * K - fr.width / 2), Math.round(b.y * K - fr.height / 2));
   });
   // Santa waves
-  { const ax = d.flip ? 222 - 160 : 160; p.rect(ax, 256 + Math.round(Math.sin(t * 7) * 2), 3, 3, "#fff"); p.rect(ax - (d.flip ? -1 : 1), 259 + Math.round(Math.sin(t * 7) * 1), 2, 3, "#d52b2b"); }
+  { const ax = SLEIGH.x + 25, ay = SLEIGH.y - 6 + Math.round(Math.sin(t * 7) * 1.5); p.rect(ax, ay, 3, 3, "#fff"); p.rect(ax - 1, ay + 3, 3, 4, "#d52b2b"); }
   // plunger
-  { const pull = G.pulling ? Math.min(1, G.pull / 0.9) : 0, py = 849 + 4 + Math.round(pull * 12) - 2 + 0;
-    p.rect(217, py, 12, 3, "#c9ced6"); p.rect(217, py, 12, 1, "#fff"); for (let y = py + 3; y < 876; y += 3) p.rect(219 + ((y / 3) & 1) * 4, y, 3, 1, "#8d939e"); }
+  { const pull = G.pulling ? Math.min(1, G.pull / 0.9) : 0, py = LANE_FLOOR + 2 + pull * 14;
+    p.rect(205, py, 12, 3.5, "#c9ced6"); p.rect(205, py, 12, 1, "#fff");
+    for (let y = py + 3.5, n = 0; y < H - 6; y += 3, n++) p.rect(207 + (n & 1) * 4, y, 4, 1, "#8d939e"); }
   // flippers
-  for (const f of e.flippers) { const set = f.upper ? A.flU : A.fl; ctx.drawImage(flipFrame(f, set), Math.round(f.x - set.c), Math.round(f.y - set.c)); }
+  for (const f of e.flippers) { const set = f.upper ? A.flU : A.fl, fr = flipFrame(f, set); ctx.drawImage(fr, Math.round(f.x * K - set.c), Math.round(f.y * K - set.c)); }
   // balls
   for (const b of e.balls) {
     if (b.state === "scoop") continue;
     const lift = b.state === "ramp" ? 4 : 0;
-    ctx.drawImage(A.shadow, Math.round(b.rx - 5 + 2), Math.round(b.ry - 3 + 4 + lift * 0.4));
-    if (b.state !== "ramp") ctx.drawImage(A.ball, Math.round(b.rx - 5), Math.round(b.ry - 5 - lift));
+    ctx.drawImage(A.shadow, Math.round((b.rx + 2) * K - A.shadow.width / 2), Math.round((b.ry + 4 + lift * 0.4) * K - A.shadow.height / 2));
+    if (b.state !== "ramp") ctx.drawImage(A.ball, Math.round(b.rx * K - A.ball.width / 2), Math.round((b.ry - lift) * K - A.ball.height / 2));
   }
-  // ramp tube above ball layer, then riding balls peek through
   ctx.drawImage(A.ramp, 0, 0);
-  for (const b of e.balls) if (b.state === "ramp") { ctx.globalAlpha = 0.9; ctx.drawImage(A.ball, Math.round(b.rx - 5), Math.round(b.ry - 7)); ctx.globalAlpha = 1; }
-  // particles + popups
-  for (const q of G.parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; if (q.life > 0) p.rect(q.x, q.y, 2, 2, q.col); }
-  G.parts = G.parts.filter(q => q.life > 0);
-  for (const q of G.popups) { q.t += dt; const a = Math.max(0, 1 - q.t / 1.1); ctx.globalAlpha = a; p.text(fmt(q.v), Math.round(q.x), Math.round(q.y - q.t * 14), "#000", 1, "c"); p.text(fmt(q.v), Math.round(q.x) - 1, Math.round(q.y - q.t * 14) - 1, "#fff6c8", 1, "c"); ctx.globalAlpha = 1; }
-  G.popups = G.popups.filter(q => q.t < 1.1);
-  // screen-space: tap hints
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const hy = Hv - 12;
-  const anyL = e.flippers[0].pressed, anyR = e.flippers[1].pressed;
-  ctx.globalAlpha = anyL ? 0.7 : 0.28; p.tri([8, hy], [22, hy - 6], [22, hy + 6], th.gold);
-  ctx.globalAlpha = anyR ? 0.7 : 0.28; p.tri([W - 8, hy], [W - 22, hy - 6], [W - 22, hy + 6], th.gold);
+  for (const b of e.balls) if (b.state === "ramp") { ctx.globalAlpha = 0.92; ctx.drawImage(A.ball, Math.round(b.rx * K - A.ball.width / 2), Math.round((b.ry - 2) * K - A.ball.height / 2)); ctx.globalAlpha = 1; }
+  // snow
+  for (const s of G.snow) {
+    s.y += dt * (9 + s.s * 8); s.x += Math.sin(t * 0.8 + s.d) * dt * 5; if (s.y > H) { s.y = 0; s.x = Math.random() * W; }
+    if (s.y < c.y - 4 || s.y > c.y + vh + 4) continue;
+    ctx.globalAlpha = 0.5; p.rect(s.x, s.y, s.s, s.s, "#fff");
+  }
   ctx.globalAlpha = 1;
-  if (e.state === "bonus") { p.rect(0, Hv / 2 - 14, W, 28, "rgba(0,0,0,.6)"); p.text("BALL BONUS", W / 2, Hv / 2 - 9, th.gold, 2, "c"); }
-  if (e.state === "ready" && !G.paused && Math.floor(t * 2) % 2) p.text("PULL AND RELEASE", W / 2, Hv - 28, "#fff", 1, "c");
+  // particles + popups
+  for (const q of G.parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; if (q.life > 0) { ctx.globalAlpha = Math.min(1, q.life * 3); p.rect(q.x, q.y, 1.8, 1.8, q.col); } }
+  ctx.globalAlpha = 1; G.parts = G.parts.filter(q => q.life > 0);
+  for (const q of G.popups) { q.t += dt; ctx.globalAlpha = Math.max(0, 1 - q.t / 1.1); const yy = q.y - q.t * 14;
+    p.text(fmt(q.v), q.x + 0.6, yy + 0.6, "#000", 1.4, "c"); p.text(fmt(q.v), q.x, yy, "#fff6c8", 1.4, "c"); }
+  ctx.globalAlpha = 1; G.popups = G.popups.filter(q => q.t < 1.1);
+
+  // ---- screen space ----
+  ctx.setTransform(G.dpr, 0, 0, G.dpr, 0, 0);
+  const sw = G.sw, sh = G.sh, hy = sh - 26;
+  const anyL = e.flippers[0].pressed, anyR = e.flippers[1].pressed;
+  const tri = (x, y, dx, col, a) => { ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + dx, y - 12); ctx.lineTo(x + dx, y + 12); ctx.fill(); };
+  tri(10, hy, 22, th.gold, anyL ? 0.7 : 0.25); tri(sw - 10, hy, -22, th.gold, anyR ? 0.7 : 0.25); ctx.globalAlpha = 1;
+  ctx.setTransform(G.dpr / K, 0, 0, G.dpr / K, 0, 0);
+  if (e.state === "bonus") { p.rect(0, sh / 2 - 22, sw, 44, "rgba(0,0,0,.6)"); p.text("BALL BONUS", sw / 2, sh / 2 - 12, th.gold, 3, "c"); }
+  if (e.state === "ready" && !G.paused && Math.floor(t * 2) % 2) p.text("PULL AND RELEASE", sw / 2, sh - 60, "#fff", 2, "c");
 }
+function shadeBulb(col) { return col === "#ff4a4a" ? "#5a1c1c" : col === "#ffd24a" ? "#5a4a1c" : col === "#5bd678" ? "#1c4a28" : "#1c3358"; }
 
 function loop(now) {
   if (!G.active) return;
