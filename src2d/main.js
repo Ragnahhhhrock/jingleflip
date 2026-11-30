@@ -49,8 +49,13 @@ function hiss(dur, vol, freq, delay = 0) { // band-limited noise burst
 const BELLS = [784, 659, 523, 392];
 let tid = "workshop", lastHit = 0;
 const SFX = {
-  bumper: () => { tone(520, 900, 0.09, "square", 0.05); tone(1560, 1560, 0.05, "triangle", 0.03); },
-  rudolph: () => { tone(300, 1200, 0.22, "sawtooth", 0.05); tone(1568, 1568, 0.2, "triangle", 0.05, 0.05); },
+  // classic electromechanical pop bumper: solenoid thwack + bell ding
+  bumper: () => {
+    noise(0.035, 0.12); hiss(0.05, 0.09, 2600);
+    tone(220, 70, 0.1, "square", 0.1); tone(140, 55, 0.12, "sine", 0.14);
+    tone(1500, 1000, 0.16, "triangle", 0.07, 0.01); tone(2250, 1500, 0.12, "sine", 0.035, 0.01);
+  },
+  rudolph: () => { SFX.bumper(); tone(300, 1200, 0.22, "sawtooth", 0.05); tone(1568, 1568, 0.2, "triangle", 0.05, 0.05); },
   sling: () => { noise(0.07, 0.07); tone(180, 90, 0.07, "square", 0.04); },
   // classic flipper: solenoid thunk + metal clack (side picks a slight pan-free pitch variation)
   flip: () => { const r = 0.92 + Math.random() * 0.16; tone(160 * r, 45, 0.09, "sine", 0.22); tone(90 * r, 40, 0.11, "triangle", 0.14); tone(1900 * r, 700, 0.025, "square", 0.05); hiss(0.05, 0.09, 2600); },
@@ -101,7 +106,7 @@ const vib = n => { try { navigator.vibrate && navigator.vibrate(n); } catch (e) 
 
 // ---------- state ----------
 const G = { active: false, def: null, eng: null, art: null, paused: false, held: new Map(), pulling: false, pull: 0, popups: [], parts: [], t: 0, last: 0, raf: 0, toastT: 0, doneShown: false,
-  cam: { x: 0, y: 0, z: 1 }, punch: 0, cheer: 0, bubbles: [], idleT: 0, bumpN: 0, sw: 360, sh: 640, dpr: 1, z0: 1, snow: [] };
+  cam: { x: 0, y: 0, z: 1 }, punch: 0, cheer: 0, bubbles: [], idleT: 0, bumpN: 0, flash: 0, sw: 360, sh: 640, dpr: 1, z0: 1, snow: [] };
 let sel = "3d";
 try { const v = localStorage.getItem(SEL_KEY); if (TABLE_IDS.includes(v)) sel = v; } catch (e) {}
 
@@ -351,6 +356,10 @@ function drawBubbles(p, dt) {
 
 function onEvent(type, d) {
   const e = G.eng;
+  if (type === "bumper" || type === "rudolph") G.flash = Math.max(G.flash, 0.35);
+  else if (["sling", "target", "lane", "spin", "scoop", "whirl"].includes(type)) G.flash = Math.max(G.flash, 0.18);
+  else if (["ramp", "mission", "bank", "lanesDone", "hotLane", "combo", "mystery", "lock", "save"].includes(type)) G.flash = Math.max(G.flash, 0.6);
+  else if (["crossRamp", "skill", "whirlJackpot", "jackpot", "superBumpers", "tree", "multiball"].includes(type)) G.flash = 1;
   if (window.jfTrack && TRACKED[type]) jfTrack(TRACKED[type], { table: G.def.id, mission_name: type === "mission" ? d.name : undefined, jackpot_type: type === "jackpot" || type === "whirlJackpot" ? type : undefined });
   cheerOn(type, d);
   switch (type) {
@@ -599,6 +608,7 @@ function draw(dt) {
     if (e.superT > 0) { ctx.globalAlpha = 0.35 + 0.25 * Math.sin(t * 12 + i); p.ring(b.x, b.y, b.r + 3.5, "#ffe27a", 1.6); ctx.globalAlpha = 0.2; p.disc(b.x, b.y, b.r + 5, "#ffe27a"); ctx.globalAlpha = 1; }
     ctx.drawImage(fr, Math.round(b.x * K - fr.width / 2), Math.round(b.y * K - fr.height / 2));
   });
+  drawLightShow(p, d, e, t);
   // plunger
   { const pull = G.pulling ? Math.min(1, G.pull / 0.9) : 0, py = LANE_FLOOR + 2 + pull * 14;
     p.rect(205, py, 12, 3.5, "#c9ced6"); p.rect(205, py, 12, 1, "#fff");
@@ -641,6 +651,48 @@ function draw(dt) {
   if (e.state === "ready" && !G.paused && Math.floor(t * 2) % 2) p.text("PULL AND RELEASE", sw / 2, sh - 60, "#fff", 2, "c");
   if (e.combo.n >= 2 && e.time - e.combo.t < 3.2) { const k2 = 1 - (e.time - e.combo.t) / 3.2; p.rect(sw / 2 - 52, 44, 104 * k2, 3, th.gold); p.text(`COMBO X${Math.min(8, e.combo.n)}`, sw / 2, 52, "#fff6c8", 2, "c"); }
   if (e.superT > 0) p.text(`SUPER BUMPERS ${Math.ceil(e.superT)}`, sw / 2, 76, "#ffe27a", 1.5, "c");
+}
+const LIGHT_COLS = ["#ff4a4a", "#ffd24a", "#5bd678", "#5aa8ff", "#ff7ad9"];
+// Additive light show: every playfield feature blinks, chases or flares on hits; big events strobe the whole table.
+function drawLightShow(p, d, e, t) {
+  const ctx2 = p.c, th = d.theme, F = G.flash, ph = Math.floor(t * 8);
+  G.flash = Math.max(0, F - 1 / 60 * 1.6);
+  const glow = (x, y, r, col, a) => { ctx2.globalAlpha = a * 0.3; p.disc(x, y, r * 1.7, col); ctx2.globalAlpha = a * 0.6; p.disc(x, y, r, col); ctx2.globalAlpha = Math.min(1, a); p.disc(x, y, r * 0.45, "#fff"); };
+  ctx2.save(); ctx2.globalCompositeOperation = "lighter";
+  // whole-table strobe on big events
+  if (F > 0.25) { ctx2.globalAlpha = Math.min(0.28, F * 0.2) * (ph & 1 ? 1 : 0.4); p.rect(0, 0, W, H, LIGHT_COLS[ph % 5]); }
+  // pop bumpers: halo + ring of chasing lamps, all flare on a hit
+  d.bumpers.forEach((b, i) => {
+    const pl = e.bumperPulse[i], hot = e.superT > 0;
+    ctx2.globalAlpha = 0.12 + 0.1 * Math.sin(t * 6 + i * 1.7) + pl * 0.6; p.disc(b.x, b.y, b.r + 7 + pl * 7, hot ? "#ffe27a" : LIGHT_COLS[(i + (ph >> 1)) % 5]);
+    const n = 10;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2 + t * (i & 1 ? 1.5 : -1.5), on = pl > 0.15 || ((t * 9 - k) % n + n) % n < 3.2;
+      if (on) glow(b.x + Math.cos(a) * (b.r + 3.6), b.y + Math.sin(a) * (b.r + 3.6), 1.5, pl > 0.15 ? "#fff6c8" : LIGHT_COLS[(k + i) % 5], 0.9);
+    }
+    if (pl > 0.3) { ctx2.globalAlpha = pl; p.ring(b.x, b.y, b.r + 2 + (1 - pl) * 10, "#fff", 1.4); }
+  });
+  // slingshots: running lights along the rubber, white-out on a hit
+  e.slings.forEach((s, i) => {
+    for (let k = 0; k < 6; k++) {
+      const u = k / 5, x = s.a[0] + (s.c[0] - s.a[0]) * u + s.n[0] * 3, y = s.a[1] + (s.c[1] - s.a[1]) * u + s.n[1] * 3;
+      const on = s.pulse > 0.1 || ((t * 10 - k) % 6 + 6) % 6 < 1.6;
+      if (on) glow(x, y, 1.4, s.pulse > 0.1 ? "#fff" : LIGHT_COLS[(k + i * 2) % 5], 0.85);
+    }
+  });
+  // targets blink in alternation; just-hit ones flash white
+  e.targets.forEach((tg, i) => { if (tg.down) return; const on = tg.pulse > 0.2 || ((Math.floor(t * 5) + i) & 1);
+    if (on) glow(tg.x + tg.w / 2, tg.y + tg.h / 2, 3.6, tg.pulse > 0.2 ? "#fff" : LIGHT_COLS[(i + ph) % 5], 0.55); });
+  // ramp mouths, saucers, spinners, rollovers, lanes
+  d.ramps.forEach((rp, i) => { for (let k = 0; k < 3; k++) if (((Math.floor(t * 6) + k + i) % 3) === 0) glow(rp.x - 6 + k * 6, rp.y - 8, 2, LIGHT_COLS[(k + i) % 5], 0.8); });
+  d.saucers.forEach((sc, i) => { const on = (Math.floor(t * 4) + i) & 1; glow(sc.x, sc.y, sc.r + 2, LIGHT_COLS[(i + (ph >> 2)) % 5], on ? 0.35 : 0.15 + e.saucerPulse[i] * 0.5); });
+  d.spinners.forEach((s, i) => { glow(s.x, s.y, 3 + (Math.floor(t * 7) + i & 1) * 1.5, LIGHT_COLS[(ph + i) % 5], 0.45); });
+  d.stars.forEach((s, i) => { if (!e.starLit[i]) glow(s.x, s.y, 2.4, LIGHT_COLS[(ph + i) % 5], ((Math.floor(t * 4) + i) % 5) === 0 ? 0.8 : 0.25); });
+  d.inlanes.forEach((l, i) => { glow(l.x, l.y, 3, LIGHT_COLS[(i + ph) % 5], e.inlit[i] ? 0.9 : ((Math.floor(t * 3) + i) & 1 ? 0.5 : 0.1)); });
+  d.lanes.forEach((l, i) => { glow(l.x, l.y, 3.2, LIGHT_COLS[(i + ph) % 5], ((Math.floor(t * 3) + i) % 3) === 0 ? 0.8 : 0.2); });
+  // arch bulbs strobe faster during events
+  for (let i = 0; i < 17; i++) { const a = Math.PI + 0.12 + (i / 16) * (Math.PI - 0.24); if (F > 0.2 ? (ph + i) & 1 : ((t * 7 - i * 0.6) % 4 + 4) % 4 < 1) glow(115 + 99 * Math.cos(a), 140 + 99 * Math.sin(a), 2.8, LIGHT_COLS[(i + ph) % 5], 0.9); }
+  ctx2.restore(); ctx2.globalAlpha = 1;
 }
 function shadeBulb(col) { return col === "#ff4a4a" ? "#5a1c1c" : col === "#ffd24a" ? "#5a4a1c" : col === "#5bd678" ? "#1c4a28" : "#1c3358"; }
 

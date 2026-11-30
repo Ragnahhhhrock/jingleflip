@@ -37,7 +37,7 @@ export class Engine {
       let nx = -(c[1] - a[1]), ny = c[0] - a[0];
       const L = Math.hypot(nx, ny); nx /= L; ny /= L;
       if ((a[0] - cen[0]) * nx + (a[1] - cen[1]) * ny < 0) { nx = -nx; ny = -ny; }
-      return { a, n: [nx, ny], pulse: 0 };
+      return { a, c, n: [nx, ny], pulse: 0 };
     });
 
     // targets from banks (drop banks fall; stand-up banks light)
