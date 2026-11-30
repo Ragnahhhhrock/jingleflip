@@ -122,12 +122,31 @@ function ensureCanvas() {
   st.textContent = `
     .mode2d #pads{display:none}.mode2d #viewBtn{display:none}.mode2d #gl{display:none}.mode2d #pb2d{display:block!important}
     .mode2d #stage{background:#05060a}
-    #tblPick{margin:2px 0 10px;text-align:left}
-    #tblPick .tph{font:800 11px Nunito,sans-serif;letter-spacing:.14em;color:var(--red);text-align:center;margin-bottom:6px}
-    #tblPick .tp{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin:5px 0;padding:9px 14px;border-radius:14px;border:2px solid var(--pine);background:#fff;color:#2B1A12;font:800 14px Nunito,sans-serif;text-align:left;cursor:pointer}
-    #tblPick .tp small{display:block;font-weight:600;font-size:11px;opacity:.7;margin-top:1px}
-    #tblPick .tp .tg{font-size:10px;letter-spacing:.1em;padding:3px 8px;border-radius:999px;background:var(--gold);color:var(--deep);white-space:nowrap}
-    #tblPick .tp.on{background:var(--pine);color:var(--snow)}`;
+    #card:has(#tblPick){max-width:440px;padding:18px 18px 16px;max-height:100%;overflow-y:auto;overscroll-behavior:contain}
+    #card:has(#tblPick) h1{font-size:30px;margin:2px 0 0}
+    #card:has(#tblPick)>p,#card:has(#tblPick)>.big,#card:has(#tblPick)>.eyebrow{display:none}
+    #tblPick .blurb{min-height:34px;margin:0 22px 8px;text-align:center;font:600 12px/1.35 Nunito,sans-serif;color:#4A3A30}
+    #card:has(#tblPick) #playBtn{position:sticky;bottom:0;z-index:3;margin-top:4px}
+    #card:has(#tblPick) .hint{margin-top:10px;font-size:11px}
+    #tblPick{--sw:min(212px,58vw,max(160px,calc((100svh - 470px)*.6)));margin:4px -18px 0;position:relative;text-align:left}
+    #tblPick .tph{font:800 11px Nunito,sans-serif;letter-spacing:.16em;color:var(--red);text-align:center;margin:6px 0 0}
+    #tblPick .trk{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:12px calc(50% - var(--sw)/2) 16px;overscroll-behavior-x:contain;touch-action:pan-x pan-y}
+    #tblPick .trk::-webkit-scrollbar{display:none}
+    #tblPick .sl{flex:0 0 var(--sw);scroll-snap-align:center;scroll-snap-stop:always;position:relative;padding:0;border:3px solid var(--gold);border-radius:22px;overflow:hidden;background:#14271e;color:#fff8ec;text-align:left;cursor:pointer;box-shadow:0 8px 0 rgba(0,0,0,.3);transform:scale(.84);opacity:.55;filter:saturate(.7);transition:transform .28s cubic-bezier(.2,.9,.3,1),opacity .28s,filter .28s}
+    #tblPick .sl.on{transform:scale(1);opacity:1;filter:none;border-color:#ffd166;box-shadow:0 8px 0 rgba(0,0,0,.3),0 0 22px rgba(255,209,102,.55)}
+    #tblPick .sl .im{display:block;width:100%;aspect-ratio:224/340;background:linear-gradient(#1b3a2c,#0d1c15)}
+    #tblPick .sl canvas.im,#tblPick .sl img.im{object-fit:cover;object-position:center top}
+    #tblPick .sl .tg{position:absolute;top:9px;left:9px;font:800 10px Nunito,sans-serif;letter-spacing:.1em;padding:4px 9px;border-radius:999px;background:var(--gold);color:var(--deep);box-shadow:0 2px 0 rgba(0,0,0,.3)}
+    #tblPick .sl .cap{display:block;padding:8px 12px 10px;background:#0d1c15;border-top:2px solid rgba(255,209,102,.5)}
+    #tblPick .sl .cap b{display:block;font:800 18px/1.1 Fraunces,Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #tblPick .sl .cap small{display:block;margin-top:4px;font:600 11px/1.3 Nunito,sans-serif;opacity:.88}
+    #tblPick .sl .cap em{display:block;margin-top:5px;font:800 11px Nunito,sans-serif;font-style:normal;letter-spacing:.1em;color:#ffd166}
+    #tblPick .ar{position:absolute;top:calc(50% - 34px);width:38px;height:38px;border-radius:50%;border:2px solid var(--gold);background:rgba(20,39,30,.82);color:#fff8ec;font:800 20px/1 Nunito,sans-serif;cursor:pointer;z-index:2;padding:0 0 3px}
+    #tblPick .ar.l{left:10px}#tblPick .ar.r{right:10px}#tblPick .ar[disabled]{opacity:.25;cursor:default}
+    #tblPick .dots{display:flex;justify-content:center;gap:7px;margin:0 0 6px}
+    #tblPick .dots i{width:8px;height:8px;border-radius:99px;background:#c9b9a6;transition:all .25s}
+    #tblPick .dots i.on{width:22px;background:var(--red)}
+    @media (hover:none){#tblPick .ar{display:none}}`;
   document.head.appendChild(st);
   const mb = document.createElement("button"); mb.id = "muteBtn"; mb.setAttribute("aria-label", "Mute sound");
   mb.style.cssText = "position:absolute;top:8px;right:8px;z-index:5;width:34px;height:34px;border-radius:50%;border:0;background:rgba(0,0,0,.45);color:#fff;font-size:16px;display:none;cursor:pointer";
@@ -510,22 +529,107 @@ function loop(now) {
   G.raf = requestAnimationFrame(loop);
 }
 
-// ---------- title card table picker ----------
+// ---------- title card table picker (swipeable carousel) ----------
+const THUMB_Y0 = 24, THUMB_H = 340, THUMB_S = 2;   // table crop (logical units) and px per unit
+const thumbCache = {};
+function renderThumb(def) {
+  const bg = buildBackground(def), ramp = paintRamp(def), bump = bumperSprites(def), th = def.theme;
+  const c = document.createElement("canvas"); c.width = W * THUMB_S; c.height = THUMB_H * THUMB_S;
+  const x = c.getContext("2d"); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
+  x.drawImage(bg, 0, THUMB_Y0 * K, W * K, THUMB_H * K, 0, 0, c.width, c.height);
+  x.drawImage(ramp, 0, THUMB_Y0 * K, W * K, THUMB_H * K, 0, 0, c.width, c.height);
+  const k = THUMB_S / K, cols = ["#ff4a4a", "#ffd24a", "#5bd678", "#5aa8ff"];
+  for (let i = 0; i < 17; i++) {            // lit bulbs round the arch
+    const a = Math.PI + 0.12 + (i / 16) * (Math.PI - 0.24), bx = (115 + 99 * Math.cos(a)) * THUMB_S, by = (140 + 99 * Math.sin(a) - THUMB_Y0) * THUMB_S;
+    x.globalAlpha = 0.35; x.fillStyle = cols[i % 4]; x.beginPath(); x.arc(bx, by, 9, 0, 6.3); x.fill();
+    x.globalAlpha = 1; x.beginPath(); x.arc(bx, by, 4.2, 0, 6.3); x.fill();
+  }
+  def.bumpers.forEach((b, i) => {
+    if (b.y < THUMB_Y0 - 20 || b.y > THUMB_Y0 + THUMB_H + 20) return;
+    const fr = bump[i][0], cx = b.x * THUMB_S, cy = (b.y - THUMB_Y0) * THUMB_S;
+    if (b.rudolph) { const g = x.createRadialGradient(cx, cy, 2, cx, cy, (b.r + 9) * THUMB_S); g.addColorStop(0, "rgba(255,60,60,.7)"); g.addColorStop(1, "rgba(255,60,60,0)"); x.fillStyle = g; x.fillRect(cx - 80, cy - 80, 160, 160); }
+    x.drawImage(fr, cx - fr.width * k / 2, cy - fr.height * k / 2, fr.width * k, fr.height * k);
+  });
+  x.fillStyle = "#fff"; for (let i = 0; i < 70; i++) { x.globalAlpha = 0.35 + Math.random() * 0.4; x.fillRect(Math.random() * c.width, Math.random() * c.height, 2 + Math.random() * 2, 2 + Math.random() * 2); }
+  x.globalAlpha = 1;
+  const v = x.createRadialGradient(c.width / 2, c.height * 0.45, c.width * 0.35, c.width / 2, c.height * 0.45, c.height * 0.75);
+  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.45)"); x.fillStyle = v; x.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+function paintThumbs(slides) {
+  const todo = TABLES.filter(t => slides[t.id]);
+  const next = () => {
+    const t = todo.shift(); if (!t) return;
+    const host = slides[t.id], old = host.querySelector(".im");
+    if (old && !old.dataset.done && document.body.contains(host)) {
+      const c = thumbCache[t.id] || (thumbCache[t.id] = renderThumb(t));
+      const cc = document.createElement("canvas"); cc.width = c.width; cc.height = c.height; cc.getContext("2d").drawImage(c, 0, 0);
+      cc.className = "im"; cc.dataset.done = "1"; cc.style.animation = "none"; old.replaceWith(cc);
+    }
+    setTimeout(next, 30);
+  };
+  setTimeout(next, 60);
+}
+function bestFor(id) { try { return +localStorage.getItem(id === "3d" ? "jingleflip_high" : "jingleflip_high_" + id) || 0; } catch (e) { return 0; } }
+
 function buildPicker() {
   const c = $("card"); if (!c || !$("playBtn") || $("tblPick")) return;
   ensureCanvas();
-  const rows = [{ id: "3d", n: "Santa's Workshop", s: "Full 3D table · camera views", tag: "3D" },
+  const rows = [{ id: "3d", n: "Santa's Workshop 3D", s: "Full 3D table · camera views", tag: "3D" },
     ...TABLES.map(t => ({ id: t.id, n: t.name, s: t.blurb, tag: "RETRO 2D" }))];
   const div = document.createElement("div"); div.id = "tblPick";
-  div.innerHTML = `<div class="tph">CHOOSE YOUR TABLE</div>` + rows.map(r =>
-    `<button class="tp${r.id === sel ? " on" : ""}" data-t="${r.id}"><span>${r.n}<small>${r.s}</small></span><span class="tg">${r.tag}</span></button>`).join("");
+  div.innerHTML = `<div class="tph">SWIPE TO CHOOSE YOUR TABLE</div>
+    <button class="ar l" aria-label="Previous table">‹</button><button class="ar r" aria-label="Next table">›</button>
+    <div class="trk" role="listbox" aria-label="Tables">` + rows.map(r => {
+      const hs = bestFor(r.id);
+      return `<button class="sl" role="option" data-t="${r.id}" aria-label="${r.n}">` +
+        (r.id === "3d" ? `<img class="im" src="/thumb-3d.jpg" alt="" draggable="false">` : `<div class="im"></div>`) +
+        `<span class="cap"><b>${r.n}</b><em>${r.tag}${hs ? " · BEST " + fmt(hs) : ""}</em></span></button>`;
+    }).join("") + `</div><div class="dots">${rows.map(() => "<i></i>").join("")}</div><div class="blurb"></div>`;
   c.insertBefore(div, $("lbBox") || $("playBtn"));
-  div.addEventListener("click", ev => {
-    const b = ev.target.closest(".tp"); if (!b) return;
-    sel = b.dataset.t; try { localStorage.setItem(SEL_KEY, sel); } catch (e) {}
-    div.querySelectorAll(".tp").forEach(x => x.classList.toggle("on", x === b));
-  });
+  c.insertBefore($("playBtn"), $("lbBox") || null);          // Play sits right under the carousel
+  const trk = div.querySelector(".trk"), sl = [...div.querySelectorAll(".sl")], dots = [...div.querySelectorAll(".dots i")];
+  const arL = div.querySelector(".ar.l"), arR = div.querySelector(".ar.r");
+  let cur = Math.max(0, rows.findIndex(r => r.id === sel));
+  const centreOf = i => sl[i].offsetLeft - (trk.clientWidth - sl[i].offsetWidth) / 2;
+  const mark = i => {
+    sl.forEach((e, j) => { e.classList.toggle("on", j === i); e.setAttribute("aria-selected", j === i); });
+    dots.forEach((d, j) => d.classList.toggle("on", j === i));
+    arL.disabled = i === 0; arR.disabled = i === sl.length - 1;
+    div.querySelector(".blurb").textContent = rows[i].s;
+  };
+  const go = (i, smooth = true) => { i = Math.max(0, Math.min(sl.length - 1, i)); trk.scrollTo({ left: centreOf(i), behavior: smooth ? "smooth" : "auto" }); };
+  const pick = i => {
+    if (i === cur && sel === rows[i].id) { mark(i); return; }
+    cur = i; sel = rows[i].id; try { localStorage.setItem(SEL_KEY, sel); } catch (e) {}
+    mark(i); try { navigator.vibrate && navigator.vibrate(6); } catch (e) {}
+  };
+  let raf = 0;
+  trk.addEventListener("scroll", () => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0; const mid = trk.scrollLeft + trk.clientWidth / 2; let best = 0, bd = 1e9;
+      sl.forEach((e, j) => { const d = Math.abs(e.offsetLeft + e.offsetWidth / 2 - mid); if (d < bd) { bd = d; best = j; } });
+      pick(best);
+    });
+  }, { passive: true });
+  sl.forEach((e, j) => e.addEventListener("click", () => { if (j !== cur) go(j); }));
+  arL.addEventListener("click", () => go(cur - 1)); arR.addEventListener("click", () => go(cur + 1));
+  // desktop: mouse drag to swipe
+  let drag = null;
+  trk.addEventListener("pointerdown", ev => { if (ev.pointerType === "mouse") drag = { x: ev.clientX, l: trk.scrollLeft, moved: false }; });
+  window.addEventListener("pointermove", ev => { if (!drag) return; const dx = ev.clientX - drag.x; if (Math.abs(dx) > 4) { drag.moved = true; trk.style.scrollSnapType = "none"; trk.scrollLeft = drag.l - dx; } });
+  window.addEventListener("pointerup", () => { if (!drag) return; const m = drag.moved; drag = null; trk.style.scrollSnapType = ""; if (m) go(cur); });
+  trk.addEventListener("click", ev => { if (drag && drag.moved) ev.stopPropagation(); }, true);
+  mark(cur); go(cur, false);
+  requestAnimationFrame(() => { go(cur, false); });
+  paintThumbs(Object.fromEntries(sl.map(e => [e.dataset.t, e])));
+  div._go = go; div._cur = () => cur;
 }
+window.addEventListener("keydown", ev => {
+  const d = $("tblPick"); if (!d || G.active || !$("overlay").classList.contains("show")) return;
+  if (ev.code === "ArrowLeft") { ev.preventDefault(); d._go(d._cur() - 1); } else if (ev.code === "ArrowRight") { ev.preventDefault(); d._go(d._cur() + 1); }
+});
 
 function init() {
   const card = $("card"), app = $("app");

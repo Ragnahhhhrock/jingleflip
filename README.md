@@ -3,7 +3,7 @@
 Christmas-themed, mobile-first 3D pinball (Three.js + Planck.js), served from a Cloudflare Worker at **jingleflip.com** with an online high score table.
 
 ## Tables
-Pick a table on the title screen:
+Pick a table on the title screen with the swipeable carousel (swipe, arrows, dots or arrow keys; thumbnails are rendered from the table art, the 3D one is `public/thumb-3d.jpg`):
 - **3D** – the original Three.js Santa's Workshop table.
 - **Retro 2D** (Pinball Dreams / Fantasies style, hi-res pixel-art sprites, 224×1160 scrolling table with a dynamic zoom camera): *Santa's Workshop*, *North Pole Express*, *Gingerbread Village*. Santa's sleigh and the reindeer team led by Rudolph are the centrepiece (Rudolph's nose is a bumper, the sleigh saucer is the 3-ball multiball lock). Each table has 10+ bumpers, 44-unit flippers plus an upper-right mini flipper, two ramps, three saucers (incl. a mystery award), a drop bank and a stand-up bank, two spinners, a moving target, star and inlane rollovers, two kickbacks, top lanes and missions.
 
