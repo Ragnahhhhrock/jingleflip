@@ -169,6 +169,7 @@ export class Engine {
   setFlipper(side, on) {
     const was = this.flippers.some(f => f.side === side && f.pressed);
     for (const f of this.flippers) if (f.side === side) f.pressed = on;
+    if (!on && was) this.emit("flipRelease", { side });
     if (on && !was) {
       this.emit("flip", { side });
       if (this.state === "play") { // lane change

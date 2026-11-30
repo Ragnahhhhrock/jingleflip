@@ -52,7 +52,9 @@ const SFX = {
   bumper: () => { tone(520, 900, 0.09, "square", 0.05); tone(1560, 1560, 0.05, "triangle", 0.03); },
   rudolph: () => { tone(300, 1200, 0.22, "sawtooth", 0.05); tone(1568, 1568, 0.2, "triangle", 0.05, 0.05); },
   sling: () => { noise(0.07, 0.07); tone(180, 90, 0.07, "square", 0.04); },
-  flip: () => tone(110, 55, 0.07, "sine", 0.12),
+  // classic flipper: solenoid thunk + metal clack (side picks a slight pan-free pitch variation)
+  flip: () => { const r = 0.92 + Math.random() * 0.16; tone(160 * r, 45, 0.09, "sine", 0.22); tone(90 * r, 40, 0.11, "triangle", 0.14); tone(1900 * r, 700, 0.025, "square", 0.05); hiss(0.05, 0.09, 2600); },
+  flipRelease: () => { const r = 0.92 + Math.random() * 0.16; tone(1300 * r, 500, 0.02, "square", 0.03); hiss(0.035, 0.05, 3200); tone(120 * r, 60, 0.05, "sine", 0.07); },
   target: () => tone(660, 990, 0.1, "triangle", 0.07),
   lane: () => tone(988, 1318, 0.12, "triangle", 0.06),
   spin: () => tone(1400, 1200, 0.03, "square", 0.025),
@@ -365,6 +367,7 @@ function onEvent(type, d) {
     case "rudolph": SFX.rudolph(); vib(14); G.punch = 0.18; burst(e.def.bumpers[d.i], 12, "#ff5a5a"); toast("RUDOLPH!", 700); break;
     case "sling": SFX.sling(); vib(6); break;
     case "flip": SFX.flip(); break;
+    case "flipRelease": SFX.flipRelease(); break;
     case "target": SFX.target(); vib(8); break;
     case "bank": SFX.mission(); G.cheer = 1; toast(`${d.letters.split("").join("-")}! MULTIPLIER ×${e.mult}`, 1800); break;
     case "lane": SFX.lane(); break;
