@@ -1,22 +1,14 @@
-/* Jingle Flip background music: loops during gameplay (3D + 2D tables), with an on/off toggle. */
+/* Jingle Flip background music: loops during gameplay (3D + 2D tables), with an on/off toggle.
+   Uses an <audio> element (reliable on iOS/Android) and is unlocked from a real tap/click. */
 (function () {
   var KEY = "jingleflip_music", SRC = "/music.mp3", VOL = 0.55;
   var on = true;
   try { on = localStorage.getItem(KEY) !== "0"; } catch (e) {}
-  var ctx = null, gain = null, buf = null, src = null, loading = false, unlocked = false;
+  var a = new Audio(); a.src = SRC; a.loop = true; a.preload = "auto"; a.volume = VOL; a.setAttribute("playsinline", "");
+  // tighten the loop point (mp3 encoder padding can leave a small gap)
+  a.addEventListener("timeupdate", function () { if (a.duration && a.currentTime > a.duration - 0.12) a.currentTime = 0; });
+  var unlocked = false, wantPlay = false;
 
-  function ensure() {
-    if (ctx) return;
-    var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
-    ctx = new AC(); gain = ctx.createGain(); gain.gain.value = VOL; gain.connect(ctx.destination);
-  }
-  function load() {
-    if (loading || buf || !ctx) return; loading = true;
-    fetch(SRC).then(function (r) { return r.arrayBuffer(); }).then(function (a) {
-      return new Promise(function (ok, no) { ctx.decodeAudioData(a, ok, no); });
-    }).then(function (b) { buf = b; sync(); }).catch(function () { loading = false; });
-  }
   function playing() {
     try {
       var j = window.JF2D && window.JF2D.state;
@@ -26,24 +18,28 @@
     } catch (e2) { return false; }
   }
   function sync() {
-    if (!ctx || !unlocked) return;
-    var want = on && !document.hidden && playing();
-    if (want) {
-      if (!buf) { load(); return; }
-      if (!src) { src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(gain); src.start(0); }
-      if (ctx.state === "suspended") ctx.resume();
-    } else if (ctx.state === "running" && src) ctx.suspend();
+    if (!unlocked) return;
+    wantPlay = on && !document.hidden && playing();
+    if (wantPlay && a.paused) { var p = a.play(); if (p && p.catch) p.catch(function () { unlocked = false; arm(); }); }
+    else if (!wantPlay && !a.paused) a.pause();
   }
+  // Unlock: iOS only accepts play() inside touchend/click/keydown. Play then pause immediately to "bless" the element.
   function unlock() {
-    if (unlocked) return; unlocked = true; ensure(); load();
-    if (ctx && ctx.state === "suspended") ctx.resume();
-    sync();
+    if (unlocked) return;
+    var p = a.play();
+    unlocked = true;
+    if (p && p.then) p.then(function () { disarm(); sync(); }).catch(function () { unlocked = false; });
+    else { disarm(); }
+    if (!playing() && !a.paused) a.pause();
   }
-  ["pointerdown", "keydown", "touchstart"].forEach(function (t) { window.addEventListener(t, unlock, { capture: true, passive: true }); });
+  var EV = ["touchend", "click", "keydown", "pointerup"];
+  function arm() { EV.forEach(function (t) { window.addEventListener(t, unlock, true); }); }
+  function disarm() { EV.forEach(function (t) { window.removeEventListener(t, unlock, true); }); }
+  arm();
 
-  function paint(b) { b.textContent = on ? "♪ ON" : "♪ OFF"; b.setAttribute("aria-pressed", on ? "true" : "false"); b.style.opacity = on ? "1" : ".6"; }
-  function toggle() { on = !on; try { localStorage.setItem(KEY, on ? "1" : "0"); } catch (e) {} paint(btn); unlock(); sync(); }
   var btn;
+  function paint() { btn.textContent = on ? "♪ ON" : "♪ OFF"; btn.setAttribute("aria-pressed", on ? "true" : "false"); btn.style.opacity = on ? "1" : ".6"; }
+  function toggle() { on = !on; try { localStorage.setItem(KEY, on ? "1" : "0"); } catch (e) {} if (btn) paint(); unlock(); sync(); }
   function mount() {
     var stage = document.getElementById("stage"); if (!stage) return;
     var st = document.createElement("style");
@@ -51,9 +47,10 @@
     document.head.appendChild(st);
     btn = document.createElement("button");
     btn.id = "musicBtn"; btn.className = "chip"; btn.setAttribute("data-ui", ""); btn.setAttribute("aria-label", "Toggle music");
-    paint(btn);
-    btn.addEventListener("pointerdown", function (ev) { ev.stopPropagation(); ev.preventDefault(); toggle(); });
-    btn.addEventListener("keydown", function (ev) { if (ev.code === "Space" || ev.code === "Enter") ev.stopPropagation(); });
+    paint();
+    // keep taps on this button from reaching the flipper handlers; toggle on click (a valid iOS audio gesture)
+    ["pointerdown", "pointerup", "touchstart"].forEach(function (t) { btn.addEventListener(t, function (ev) { ev.stopPropagation(); }); });
+    btn.addEventListener("click", function (ev) { ev.stopPropagation(); ev.preventDefault(); toggle(); });
     stage.appendChild(btn);
   }
   window.addEventListener("keydown", function (e) { if (e.code === "KeyN" && !e.repeat) toggle(); });
