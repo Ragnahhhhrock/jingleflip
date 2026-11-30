@@ -2,7 +2,7 @@
 import { Engine, PPM } from "./engine.js";
 import { TABLES, W, H, K, YF, UPPER_L, FLIPPERS, LANE_FLOOR } from "./tables.js";
 import { Pix } from "./pix.js";
-import { buildBackground, paintRamp, ballSprite, shadowSprite, bumperSprites, flipperSprites, TEAM, SLEIGH } from "./art.js";
+import { buildBackground, paintRamp, ballSprite, shadowSprite, bumperSprites, flipperSprites, drawCast, drawMascots, TEAM, SLEIGH } from "./art.js";
 
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString("en-US");
@@ -128,17 +128,17 @@ function ensureCanvas() {
     #tblPick .blurb{min-height:34px;margin:0 22px 8px;text-align:center;font:600 12px/1.35 Nunito,sans-serif;color:#4A3A30}
     #card:has(#tblPick) #playBtn{position:sticky;bottom:0;z-index:3;margin-top:4px}
     #card:has(#tblPick) .hint{margin-top:10px;font-size:11px}
-    #tblPick{--sw:min(212px,58vw,max(160px,calc((100svh - 470px)*.6)));margin:4px -18px 0;position:relative;text-align:left}
+    #tblPick{--sw:min(196px,56vw,max(150px,calc((100svh - 470px)*.55)));margin:4px -18px 0;position:relative;text-align:left}
     #tblPick .tph{font:800 11px Nunito,sans-serif;letter-spacing:.16em;color:var(--red);text-align:center;margin:6px 0 0}
     #tblPick .trk{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:12px calc(50% - var(--sw)/2) 16px;overscroll-behavior-x:contain;touch-action:pan-x pan-y}
     #tblPick .trk::-webkit-scrollbar{display:none}
     #tblPick .sl{flex:0 0 var(--sw);scroll-snap-align:center;scroll-snap-stop:always;position:relative;padding:0;border:3px solid var(--gold);border-radius:22px;overflow:hidden;background:#14271e;color:#fff8ec;text-align:left;cursor:pointer;box-shadow:0 8px 0 rgba(0,0,0,.3);transform:scale(.84);opacity:.55;filter:saturate(.7);transition:transform .28s cubic-bezier(.2,.9,.3,1),opacity .28s,filter .28s}
     #tblPick .sl.on{transform:scale(1);opacity:1;filter:none;border-color:#ffd166;box-shadow:0 8px 0 rgba(0,0,0,.3),0 0 22px rgba(255,209,102,.55)}
-    #tblPick .sl .im{display:block;width:100%;aspect-ratio:224/340;background:linear-gradient(#1b3a2c,#0d1c15)}
+    #tblPick .sl .im{display:block;width:100%;aspect-ratio:224/400;background:linear-gradient(#1b3a2c,#0d1c15)}
     #tblPick .sl canvas.im,#tblPick .sl img.im{object-fit:cover;object-position:center top}
     #tblPick .sl .tg{position:absolute;top:9px;left:9px;font:800 10px Nunito,sans-serif;letter-spacing:.1em;padding:4px 9px;border-radius:999px;background:var(--gold);color:var(--deep);box-shadow:0 2px 0 rgba(0,0,0,.3)}
     #tblPick .sl .cap{display:block;padding:8px 12px 10px;background:#0d1c15;border-top:2px solid rgba(255,209,102,.5)}
-    #tblPick .sl .cap b{display:block;font:800 18px/1.1 Fraunces,Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #tblPick .sl .cap b{display:block;font:800 14px/1.1 Fraunces,Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     #tblPick .sl .cap small{display:block;margin-top:4px;font:600 11px/1.3 Nunito,sans-serif;opacity:.88}
     #tblPick .sl .cap em{display:block;margin-top:5px;font:800 11px Nunito,sans-serif;font-style:normal;letter-spacing:.1em;color:#ffd166}
     #tblPick .ar{position:absolute;top:calc(50% - 34px);width:38px;height:38px;border-radius:50%;border:2px solid var(--gold);background:rgba(20,39,30,.82);color:#fff8ec;font:800 20px/1 Nunito,sans-serif;cursor:pointer;z-index:2;padding:0 0 3px}
@@ -432,6 +432,7 @@ function draw(dt) {
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#05060a"; ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(zc / K, 0, 0, zc / K, -c.x * zc, -c.y * zc);
   ctx.drawImage(A.bg, 0, 0);
+  drawCast(p, d, t);
 
   // bulbs chasing round the arch + top-lane lights
   for (let i = 0; i < 17; i++) {
@@ -474,8 +475,6 @@ function draw(dt) {
     if (b.rudolph) { const g = 0.5 + 0.5 * Math.sin(t * 5); ctx.globalAlpha = 0.2 + 0.2 * g + e.bumperPulse[i] * 0.4; p.disc(b.x, b.y, b.r + 7, "#ff3b3b"); ctx.globalAlpha = 1; }
     ctx.drawImage(fr, Math.round(b.x * K - fr.width / 2), Math.round(b.y * K - fr.height / 2));
   });
-  // Santa waves
-  { const ax = SLEIGH.x + 25, ay = SLEIGH.y - 6 + Math.round(Math.sin(t * 7) * 1.5); p.rect(ax, ay, 3, 3, "#fff"); p.rect(ax - 1, ay + 3, 3, 4, "#d52b2b"); }
   // plunger
   { const pull = G.pulling ? Math.min(1, G.pull / 0.9) : 0, py = LANE_FLOOR + 2 + pull * 14;
     p.rect(205, py, 12, 3.5, "#c9ced6"); p.rect(205, py, 12, 1, "#fff");
@@ -530,19 +529,20 @@ function loop(now) {
 }
 
 // ---------- title card table picker (swipeable carousel) ----------
-const THUMB_Y0 = 24, THUMB_H = 340, THUMB_S = 2;   // table crop (logical units) and px per unit
+const THUMB_Y0 = 24, THUMB_H = 400, THUMB_S = 2;   // table crop (logical units) and px per unit
 const thumbCache = {};
+// Two layers so the characters can be animated between them: back (art) and front (ramps, bulbs, bumpers, snow, vignette)
 function renderThumb(def) {
-  const bg = buildBackground(def), ramp = paintRamp(def), bump = bumperSprites(def), th = def.theme;
-  const c = document.createElement("canvas"); c.width = W * THUMB_S; c.height = THUMB_H * THUMB_S;
-  const x = c.getContext("2d"); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high";
-  x.drawImage(bg, 0, THUMB_Y0 * K, W * K, THUMB_H * K, 0, 0, c.width, c.height);
-  x.drawImage(ramp, 0, THUMB_Y0 * K, W * K, THUMB_H * K, 0, 0, c.width, c.height);
+  const bg = buildBackground(def), ramp = paintRamp(def), bump = bumperSprites(def);
+  const mk = () => { const c = document.createElement("canvas"); c.width = W * THUMB_S; c.height = THUMB_H * THUMB_S; const x = c.getContext("2d"); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = "high"; return [c, x]; };
+  const [back, bx] = mk(), [front, x] = mk();
+  bx.drawImage(bg, 0, THUMB_Y0 * K, W * K, THUMB_H * K, 0, 0, back.width, back.height);
+  x.drawImage(ramp, 0, THUMB_Y0 * K, W * K, THUMB_H * K, 0, 0, front.width, front.height);
   const k = THUMB_S / K, cols = ["#ff4a4a", "#ffd24a", "#5bd678", "#5aa8ff"];
   for (let i = 0; i < 17; i++) {            // lit bulbs round the arch
-    const a = Math.PI + 0.12 + (i / 16) * (Math.PI - 0.24), bx = (115 + 99 * Math.cos(a)) * THUMB_S, by = (140 + 99 * Math.sin(a) - THUMB_Y0) * THUMB_S;
-    x.globalAlpha = 0.35; x.fillStyle = cols[i % 4]; x.beginPath(); x.arc(bx, by, 9, 0, 6.3); x.fill();
-    x.globalAlpha = 1; x.beginPath(); x.arc(bx, by, 4.2, 0, 6.3); x.fill();
+    const a = Math.PI + 0.12 + (i / 16) * (Math.PI - 0.24), bxp = (115 + 99 * Math.cos(a)) * THUMB_S, byp = (140 + 99 * Math.sin(a) - THUMB_Y0) * THUMB_S;
+    x.globalAlpha = 0.35; x.fillStyle = cols[i % 4]; x.beginPath(); x.arc(bxp, byp, 9, 0, 6.3); x.fill();
+    x.globalAlpha = 1; x.beginPath(); x.arc(bxp, byp, 4.2, 0, 6.3); x.fill();
   }
   def.bumpers.forEach((b, i) => {
     if (b.y < THUMB_Y0 - 20 || b.y > THUMB_Y0 + THUMB_H + 20) return;
@@ -550,11 +550,36 @@ function renderThumb(def) {
     if (b.rudolph) { const g = x.createRadialGradient(cx, cy, 2, cx, cy, (b.r + 9) * THUMB_S); g.addColorStop(0, "rgba(255,60,60,.7)"); g.addColorStop(1, "rgba(255,60,60,0)"); x.fillStyle = g; x.fillRect(cx - 80, cy - 80, 160, 160); }
     x.drawImage(fr, cx - fr.width * k / 2, cy - fr.height * k / 2, fr.width * k, fr.height * k);
   });
-  x.fillStyle = "#fff"; for (let i = 0; i < 70; i++) { x.globalAlpha = 0.35 + Math.random() * 0.4; x.fillRect(Math.random() * c.width, Math.random() * c.height, 2 + Math.random() * 2, 2 + Math.random() * 2); }
+  x.fillStyle = "#fff"; for (let i = 0; i < 70; i++) { x.globalAlpha = 0.35 + Math.random() * 0.4; x.fillRect(Math.random() * front.width, Math.random() * front.height, 2 + Math.random() * 2, 2 + Math.random() * 2); }
   x.globalAlpha = 1;
-  const v = x.createRadialGradient(c.width / 2, c.height * 0.45, c.width * 0.35, c.width / 2, c.height * 0.45, c.height * 0.75);
-  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.45)"); x.fillStyle = v; x.fillRect(0, 0, c.width, c.height);
-  return c;
+  const v = x.createRadialGradient(front.width / 2, front.height * 0.45, front.width * 0.35, front.width / 2, front.height * 0.45, front.height * 0.75);
+  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.4)"); x.fillStyle = v; x.fillRect(0, 0, front.width, front.height);
+  return { def, back, front };
+}
+function drawThumb(cv, th, t) {
+  const x = cv.getContext("2d");
+  x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1;
+  x.drawImage(th.back, 0, 0);
+  x.save(); x.translate(0, -THUMB_Y0 * THUMB_S); x.imageSmoothingEnabled = false;
+  drawCast(new Pix(x, THUMB_S), th.def, t, true);
+  x.restore();
+  x.drawImage(th.front, 0, 0);
+  // snowy foreground with the table's big animated mascots standing on it
+  const gy = cv.height * 0.84, g = x.createLinearGradient(0, gy, 0, cv.height);
+  g.addColorStop(0, "rgba(240,248,255,0)"); g.addColorStop(1, "rgba(240,248,255,.55)"); x.fillStyle = g; x.fillRect(0, gy, cv.width, cv.height - gy);
+  x.save(); x.translate(0, -THUMB_Y0 * THUMB_S); x.imageSmoothingEnabled = false;
+  drawMascots(new Pix(x, THUMB_S), th.def, t, THUMB_Y0 + THUMB_H - 5);
+  x.restore();
+}
+let thumbTimer = 0;
+function startThumbAnim() {
+  clearInterval(thumbTimer);
+  thumbTimer = setInterval(() => {
+    const d = $("tblPick"), ov = $("overlay");
+    if (!d || !document.body.contains(d) || G.active || !ov || !ov.classList.contains("show") || document.hidden) return;
+    const cv = d.querySelector(".sl.on canvas.im"); if (!cv) return;
+    const th = thumbCache[d.querySelector(".sl.on").dataset.t]; if (th) drawThumb(cv, th, performance.now() / 1000);
+  }, 70);
 }
 function paintThumbs(slides) {
   const todo = TABLES.filter(t => slides[t.id]);
@@ -562,20 +587,21 @@ function paintThumbs(slides) {
     const t = todo.shift(); if (!t) return;
     const host = slides[t.id], old = host.querySelector(".im");
     if (old && !old.dataset.done && document.body.contains(host)) {
-      const c = thumbCache[t.id] || (thumbCache[t.id] = renderThumb(t));
-      const cc = document.createElement("canvas"); cc.width = c.width; cc.height = c.height; cc.getContext("2d").drawImage(c, 0, 0);
-      cc.className = "im"; cc.dataset.done = "1"; cc.style.animation = "none"; old.replaceWith(cc);
+      const th = thumbCache[t.id] || (thumbCache[t.id] = renderThumb(t));
+      const cc = document.createElement("canvas"); cc.width = th.back.width; cc.height = th.back.height;
+      cc.className = "im"; cc.dataset.done = "1"; drawThumb(cc, th, 0.35 + t.id.length); old.replaceWith(cc);
     }
     setTimeout(next, 30);
   };
   setTimeout(next, 60);
+  startThumbAnim();
 }
 function bestFor(id) { try { return +localStorage.getItem(id === "3d" ? "jingleflip_high" : "jingleflip_high_" + id) || 0; } catch (e) { return 0; } }
 
 function buildPicker() {
   const c = $("card"); if (!c || !$("playBtn") || $("tblPick")) return;
   ensureCanvas();
-  const rows = [{ id: "3d", n: "Santa's Workshop 3D", s: "Full 3D table · camera views", tag: "3D" },
+  const rows = [{ id: "3d", n: "3D Workshop", s: "Full 3D table · camera views", tag: "3D" },
     ...TABLES.map(t => ({ id: t.id, n: t.name, s: t.blurb, tag: "RETRO 2D" }))];
   const div = document.createElement("div"); div.id = "tblPick";
   div.innerHTML = `<div class="tph">SWIPE TO CHOOSE YOUR TABLE</div>

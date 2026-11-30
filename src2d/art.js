@@ -176,9 +176,123 @@ function paintCentre(p, th) {
   for (const [cx, cy, rr] of [[40, 360, 10], [62, 356, 14], [86, 362, 10], [120, 378, 12], [145, 380, 10], [100, 392, 9]]) p.disc(cx, cy, rr, "rgba(255,255,255,.10)");
   const T = TEAM;
   p.poly([[40, 318], [66, 323], [92, 328], [118, 333], [SLEIGH.x - 2, 338]], "#e0b04b", 0.8);
-  for (let i = 0; i < T.n; i++) reindeer(p, T.x0 + T.dx * i, T.y0 + T.dy * i, i === 0, i & 1);
-  sleigh(p, SLEIGH.x, SLEIGH.y);
+  // reindeer team + sleigh are animated sprites: see drawCast
   p.disc(172, 372, 14, "rgba(240,248,255,.25)"); // snowdrift under the lock
+}
+
+
+// ---------- animated cast (drawn every frame between the background and the ball layer) ----------
+const sn = Math.sin, rd = Math.round;
+function snowmanA(p, x, y, t, ph) {
+  const b = rd(sn(t * 2 + ph)), w = sn(t * 5 + ph), c = p.c;
+  p.line(x - 4, y + 2 + b, x - 10, y - 2 + b + w * 3, "#6b3f1f", 1); p.line(x + 5, y + 2 + b, x + 11, y - 2 + b - w * 3, "#6b3f1f", 1);
+  snowman(p, x, y + b);
+  p.px(x - 11, y - 3 + b + w * 3, "#6b3f1f"); p.px(x + 11, y - 3 + b - w * 3, "#6b3f1f");
+  c.globalAlpha = 0.9; p.rect(x + 3, y + 1 + b, 2, 5 + rd(w), "#d52b2b"); c.globalAlpha = 1; // scarf tail swings
+}
+function soldierA(p, x, y, t, ph) {
+  const m = sn(t * 6 + ph); y -= rd(Math.abs(m) * 1.2);
+  const l = rd(m * 1.5);
+  p.rect(x - 4, y - 2, 9, 12, "#d52b2b"); p.rect(x - 4, y + 5, 9, 1, "#e8b84a"); p.rect(x - 1, y - 2, 3, 12, "rgba(255,255,255,.18)");
+  p.rect(x - 3, y - 8, 7, 6, "#f2c19a"); p.rect(x - 4, y - 14, 9, 6, "#222"); p.rect(x - 4, y - 9, 9, 1, "#e8b84a"); p.rect(x - 1, y - 16, 3, 2, "#e8b84a");
+  p.px(x - 2, y - 6, "#111"); p.px(x + 2, y - 6, "#111"); p.rect(x - 2, y - 4, 5, 1.2, sn(t * 3 + ph) > 0.4 ? "#7a1a1a" : "#fff");
+  p.rect(x - 6, y - 1 + rd(m * 2), 2, 6, "#d52b2b"); p.rect(x + 5, y - 1 - rd(m * 2), 2, 6, "#d52b2b");
+  p.rect(x - 6, y + 5 + rd(m * 2), 2, 1.5, "#fff"); p.rect(x + 5, y + 5 - rd(m * 2), 2, 1.5, "#fff");
+  p.rect(x - 3, y + 10, 3, 4 + l, "#2a3a6a"); p.rect(x + 1, y + 10, 3, 4 - l, "#2a3a6a");
+  p.rect(x - 3, y + 13 + l, 3, 1.5, "#111"); p.rect(x + 1, y + 13 - l, 3, 1.5, "#111");
+}
+function elfA(p, x, y, t, ph) {
+  const w = sn(t * 7 + ph), b = rd(sn(t * 3 + ph)), hx = x + 1 + rd(w * 1.5);
+  p.rect(x - 5, y + 3 + b, 2, 4, "#2e9a4c"); p.rect(x - 5, y + 6 + b, 2, 1.5, "#f2c19a");
+  p.rect(x - 2, y + 9 + b, 2, 3 - b, "#7d1717"); p.rect(x + 1, y + 9 + b, 2, 3 - b, "#7d1717");
+  p.rect(x - 3, y + 2 + b, 7, 7, "#2e9a4c"); p.rect(x - 3, y + 6 + b, 7, 1, "#ffd34d"); p.rect(x - 3, y + 2 + b, 7, 1, "#4cc16d");
+  p.line(x + 3, y + 3 + b, x + 7, y - 3 + b + w * 2, "#2e9a4c", 1.6); p.disc(x + 7, y - 4 + b + w * 2, 1.4, "#f2c19a");
+  p.px(x - 4, y - 1 + b, "#f2c19a"); p.px(x + 4, y - 1 + b, "#f2c19a");
+  p.disc(x, y - 1 + b, 3.2, "#f2c19a"); p.px(x - 1.2, y - 2 + b, "#111"); p.px(x + 1.2, y - 2 + b, "#111"); p.px(x, y + b, "#e07a7a");
+  p.tri([x - 3, y - 3 + b], [x + 3, y - 3 + b], [hx, y - 10 + b], "#d52b2b"); p.rect(x - 4, y - 4 + b, 9, 1.5, "#fff"); p.disc(hx, y - 10 + b, 1.3, "#ffd34d");
+}
+function locoA(p, x, y, t) {
+  const c = p.c, jig = (Math.floor(t * 12) & 1) * 0.34, yy = y + jig;
+  c.globalAlpha = 0.16 + 0.07 * sn(t * 9); p.tri([x - 24, yy + 3], [x - 56, yy - 10], [x - 56, yy + 16], "#fff2a8"); c.globalAlpha = 1;
+  p.rect(x - 22, yy - 6, 28, 12, "#7a1d1d"); p.rect(x - 22, yy - 6, 28, 2, "#b02a2a"); p.rect(x - 22, yy + 3, 28, 1, "#4d1010");
+  p.rect(x + 6, yy - 12, 14, 18, "#262c3f"); p.rect(x + 8, yy - 10, 10, 6, "#ffd24a");
+  p.rect(x - 18, yy - 14, 5, 8, "#262c3f"); p.rect(x - 19, yy - 16, 7, 3, "#262c3f");
+  p.rect(x - 24, yy + 4, 4, 4, "#d9dfec"); p.disc(x - 24, yy - 1, 2, "#fff6c8");
+  p.rect(x - 22, yy + 6, 42, 1, "#d9dfec");
+  const rodA = t * 5;
+  for (const wx of [-14, -4, 12]) {
+    const cx = wx + x, cy = yy + 8, a = rodA + wx * 0.2;
+    p.disc(cx, cy, 4, "#101520"); p.disc(cx, cy, 2.4, "#b9c3d6");
+    p.line(cx, cy, cx + Math.cos(a) * 3.4, cy + Math.sin(a) * 3.4, "#101520", 0.8); p.line(cx, cy, cx - Math.cos(a) * 3.4, cy - Math.sin(a) * 3.4, "#101520", 0.8);
+  }
+  p.line(x - 14 + Math.cos(rodA - 0.5) * 2, yy + 8 + Math.sin(rodA - 0.5) * 2, x + 12 + Math.cos(rodA - 0.5) * 2, yy + 8 + Math.sin(rodA - 0.5) * 2, "#d9dfec", 1);
+  // conductor waving from the cab window
+  const w = sn(t * 8);
+  p.disc(x + 13, yy - 6, 2.4, "#f2c19a"); p.px(x + 12, yy - 7, "#111"); p.px(x + 14, yy - 7, "#111"); p.rect(x + 10, yy - 10, 6, 1.8, "#1c2a50"); p.rect(x + 9.5, yy - 8.4, 7, 0.8, "#1c2a50");
+  p.line(x + 19, yy - 4, x + 24, yy - 9 + w * 2.5, "#1c2a50", 1.5); p.disc(x + 24.5, yy - 10 + w * 2.5, 1.5, "#fff");
+  for (let i = 0; i < 5; i++) {           // chimney smoke drifting back
+    const ph = (t * 0.55 + i / 5) % 1, sx = x - 15 + ph * 22 + sn(t * 2 + i) * 1.5, sy = yy - 18 - ph * 28;
+    c.globalAlpha = (1 - ph) * 0.75; p.disc(sx, sy, 2.4 + ph * 4.5, "#eef3ff");
+  }
+  c.globalAlpha = 1;
+}
+function penguin(p, x, y, t, ph) {
+  const w = sn(t * 5 + ph), bx = x + rd(w * 1.2), f = w > 0;
+  p.line(bx - 4, y + 1, bx - 8, y + 3 + w * 3, "#10151f", 1.6); p.line(bx + 4, y + 1, bx + 8, y + 3 - w * 3, "#10151f", 1.6);
+  p.rect(bx - 4 + (f ? 1 : 0), y + 9, 3.4, 1.6, "#ff9a1f"); p.rect(bx + 1 - (f ? 1 : 0), y + 9, 3.4, 1.6, "#ff9a1f");
+  p.disc(bx, y + 4, 5, "#10151f"); p.disc(bx, y - 2, 4, "#10151f"); p.disc(bx, y + 5, 3.3, "#f4f8ff");
+  p.rect(bx - 2.4, y - 3.4, 2, 2, "#fff"); p.rect(bx + 0.6, y - 3.4, 2, 2, "#fff"); p.px(bx - 1.4, y - 2.6, "#111"); p.px(bx + 1.6, y - 2.6, "#111");
+  p.tri([bx - 1.6, y - 1], [bx + 1.6, y - 1], [bx, y + 1.6], "#ff9a1f");
+  p.rect(bx - 3.5, y + 1, 7, 1.6, "#d52b2b"); p.rect(bx + 2.2, y + 2, 1.6, 4, "#d52b2b");
+  p.tri([bx - 3.2, y - 4.6], [bx + 3.2, y - 4.6], [bx + 3 + w * 1.5, y - 10], "#d52b2b"); p.rect(bx - 3.8, y - 5.4, 7.6, 1.5, "#fff"); p.disc(bx + 3 + w * 1.5, y - 10, 1.3, "#fff");
+}
+function cookieA(p, x, y, t, ph) {
+  const m = sn(t * 8 + ph), b = "#c47a3a", d = "#9a5a26"; y -= rd(Math.abs(m) * 2);
+  const k1 = m > 0 ? 1 : 0;
+  p.line(x - 1.5, y + 5, x - 4, y + 9 - k1, b, 2.4); p.line(x + 1.5, y + 5, x + 4, y + 8 + k1 - 1, b, 2.4);
+  p.rect(x - 5, y + 8 - k1, 3, 1, "#fff"); p.rect(x + 2, y + 7 + k1, 3, 1, "#fff");
+  p.line(x - 3, y + 0.5, x - 7, y - 3 + m * 3, b, 2.2); p.line(x + 3, y + 0.5, x + 7, y - 3 - m * 3, b, 2.2);
+  p.disc(x - 7, y - 3.5 + m * 3, 1.3, "#fff"); p.disc(x + 7, y - 3.5 - m * 3, 1.3, "#fff");
+  p.rect(x - 3, y, 7, 5, b); p.rect(x - 3, y + 4, 7, 1, d); p.disc(x, y - 6, 3.1, b);
+  p.px(x - 1, y - 7, "#fff"); p.px(x + 1, y - 7, "#fff"); p.px(x - 1, y - 7, "#222"); p.px(x + 1, y - 7, "#222");
+  p.line(x - 1, y - 4.4, x + 1, y - 4.4, "#ff4d6d"); p.rect(x - 3, y - 3, 7, 1, "#fff");
+  p.px(x, y + 1, "#ff4d6d"); p.px(x, y + 3, "#ff4d6d");
+}
+function houseFx(p, x, y, t, ph) {
+  const c = p.c, fl = 0.3 + 0.18 * sn(t * 3 + ph);
+  c.globalAlpha = fl; p.rect(x - 9, y + 3, 6, 6, "#fff2a8"); p.rect(x + 4, y + 3, 6, 6, "#fff2a8"); c.globalAlpha = 1;
+  p.rect(x + 6, y - 11, 4, 6, "#8a4a1f"); p.rect(x + 6, y - 11, 4, 1, "#fff4f0");
+  for (let i = 0; i < 4; i++) { const q = (t * 0.45 + i / 4 + ph) % 1; c.globalAlpha = (1 - q) * 0.8; p.disc(x + 8 + sn(t * 2 + i) * 2 + q * 6, y - 14 - q * 20, 1.6 + q * 3, "#fff4f0"); }
+  c.globalAlpha = 1;
+}
+export function drawCast(p, def, t, thumb = false) {
+  const c = p.c, T = TEAM, kind = def.theme.kind;
+  // table-specific characters (the menu thumbnail shows them large instead, see drawMascots)
+  if (thumb) { /* skipped */ } else if (kind === "workshop") {
+    snowmanA(p, 104, 560, t, 0); snowmanA(p, 126, 381, t, 1.7);
+    soldierA(p, 22, 410, t, 0); soldierA(p, 186, 412, t, 3.1); soldierA(p, 84, 392, t, 1.2);
+    elfA(p, 46, 393, t, 0.5); elfA(p, 26, 938, t, 1.4); elfA(p, 182, 940, t, 2.6);
+  } else if (kind === "express") {
+    locoA(p, 104, 410, t);
+    penguin(p, 44, 394, t, 0); penguin(p, 148, 396, t, 2.2); penguin(p, 28, 760, t, 1.1); penguin(p, 182, 782, t, 3.3);
+  } else {
+    cookieA(p, 46, 394, t, 0); cookieA(p, 84, 397, t, 1.6); cookieA(p, 122, 394, t, 3.2); cookieA(p, 70, 700, t, 0.8);
+    houseFx(p, 60, 430, t, 0); houseFx(p, 150, 626, t, 1.3); houseFx(p, 40, 830, t, 2.1);
+  }
+  // Santa's sleigh and the reindeer team (every table)
+  for (let i = 0; i < T.n; i++) {
+    const hop = rd(sn(t * 7 + i * 1.3));
+    reindeer(p, T.x0 + T.dx * i, T.y0 + T.dy * i + hop, i === 0, Math.floor(t * 7 + i * 0.5) & 1);
+  }
+  const sb = rd(sn(t * 3)), sx = SLEIGH.x + 16, sy = SLEIGH.y + sb + 2, w = sn(t * 8);
+  sleigh(p, SLEIGH.x, SLEIGH.y + sb);
+  p.line(sx + 6, sy + 1, sx + 11 + w * 2, sy - 7, "#d52b2b", 2.2); p.disc(sx + 11.5 + w * 2.5, sy - 8, 1.8, "#fff");
+  if (sn(t * 1.7) > 0.93) p.rect(sx - 3, sy - 10, 6, 1, "#f2c19a"); // blink
+  for (let i = 0; i < 6; i++) {            // sleigh sparkle trail
+    const ph = (t * 0.8 + i / 6) % 1; c.globalAlpha = (1 - ph) * 0.9;
+    star(p, rd(SLEIGH.x + 52 + ph * 20 + i * 2), rd(SLEIGH.y + 12 + sn(i * 2.1 + t) * 6 + ph * 10), "#fff2a8", 0.6);
+  }
+  c.globalAlpha = 1;
 }
 
 // ---------- background ----------
@@ -193,7 +307,6 @@ function themeScenery(p, def, r) {
     present(p, 60, 600, 12, 9, "#d52b2b", "#ffd34d"); present(p, 46, 607, 10, 8, "#3a7bd5", "#fff");
     present(p, 138, 602, 12, 9, "#ffd34d", "#d52b2b"); present(p, 152, 609, 9, 8, "#2e9a4c", "#fff");
     present(p, 20, 950, 12, 9, "#3a7bd5", "#fff"); present(p, 176, 952, 12, 9, "#d52b2b", "#ffd34d");
-    snowman(p, 104, 560); soldier(p, 22, 410); soldier(p, 186, 412);
     candyCane(p, 100, 930, 14); candyCane(p, 112, 930, 14);
     p.text("SANTA'S", 115, 42, th.gold, 2, "c"); p.text("WORKSHOP", 115, 56, th.ink, 2, "c");
     p.text("JINGLE FLIP", 104, 408, "#2f6b4d", 2, "c"); p.text("TOY SHOP", 104, 690, "#2f6b4d", 1, "c");
@@ -207,14 +320,13 @@ function themeScenery(p, def, r) {
     for (let t = 0; t <= 1; t += 0.01) trk.push([8 + t * 192, 430 + Math.sin(t * Math.PI) * -34]);
     for (let i = 0; i < trk.length; i += 3) p.rect(trk[i][0] - 1, trk[i][1] - 4, 2, 9, "#4a3624");
     p.poly(trk.map(q => [q[0], q[1] - 3]), "#9aa6bd", 1); p.poly(trk.map(q => [q[0], q[1] + 3]), "#9aa6bd", 1);
-    loco(p, 104, 410);
     tree(p, 34, 176, 1); tree(p, 176, 176, 1); tree(p, 30, 870, 1); tree(p, 180, 1000, 1);
     p.text("NORTH POLE", 115, 42, th.ink, 2, "c"); p.text("EXPRESS", 115, 56, th.gold, 2, "c");
     p.text("ALL ABOARD", 104, 690, "#33508a", 1, "c");
   } else {
     for (let y = 8; y < H; y += 6) for (let x = ((y / 6) & 1) * 3; x < W; x += 6) p.px(x, y, "rgba(255,255,255,.07)");
     for (let i = 0; i < 50; i++) gumdrop(p, Math.round(r() * 170 + 20), Math.round(r() * 1000 + 160), ["#ff8aa8", "#7bd88f", "#ffb86b", "#b79bff"][i % 4]);
-    house(p, 60, 430); house(p, 150, 626); house(p, 40, 830); cookie(p, 104, 396); cookie(p, 150, 380); cookie(p, 70, 700);
+    house(p, 60, 430); house(p, 150, 626); house(p, 40, 830);
     candyCane(p, 20, 360, 16); candyCane(p, 188, 580, 16); candyCane(p, 100, 930, 14);
     p.text("GINGERBREAD", 115, 42, th.ink, 2, "c"); p.text("VILLAGE", 115, 56, th.gold, 2, "c");
     for (let x = 0; x < W; x += 12) { p.disc(x + 6, 5, 5, "#fff4f0"); p.disc(x + 6, H - 3, 4, "#fff4f0"); }
@@ -390,4 +502,23 @@ export function flipperSprites(def, spec = FLIPPERS[0]) {
     }));
   }
   return { L: left, R: left.map(flipX), c: C, n: FL_FRAMES };
+}
+
+// Big foreground mascots for the table-select thumbnail: feet on (cx, baseY), drawn through a scaled transform.
+export function drawMascots(p, def, t, baseY) {
+  const c = p.c, k = p.k, kind = def.theme.kind;
+  const at = (x, sc, feet, fn) => { c.save(); c.translate(x * k, baseY * k); c.scale(sc, sc); fn(0, -feet); c.restore(); };
+  if (kind === "workshop") {
+    at(48, 1.9, 12, (x, y) => elfA(p, x, y, t, 0.5));
+    at(106, 1.7, 14, (x, y) => soldierA(p, x, y, t, 1.2));
+    at(164, 1.55, 17, (x, y) => snowmanA(p, x, y, t, 1.7));
+  } else if (kind === "express") {
+    at(42, 2.0, 10, (x, y) => penguin(p, x, y, t, 0));
+    at(116, 1.15, 12, (x, y) => locoA(p, x, y, t));
+    at(176, 2.0, 10, (x, y) => penguin(p, x, y, t, 2.2));
+  } else {
+    at(46, 1.9, 9, (x, y) => cookieA(p, x, y, t, 0));
+    at(106, 1.9, 9, (x, y) => cookieA(p, x, y, t, 1.6));
+    at(166, 1.9, 9, (x, y) => cookieA(p, x, y, t, 3.2));
+  }
 }
