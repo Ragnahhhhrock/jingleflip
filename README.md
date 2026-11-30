@@ -30,3 +30,6 @@ npm install
 npm run dev      # local Worker + local D1 at http://localhost:8787
 npm run deploy   # or push to main: Cloudflare Workers Builds deploys automatically
 ```
+
+## Music
+`public/music.mp3` (audio from the supplied recording, loudness-normalised) loops gaplessly during gameplay on every table via `public/music.js` (Web Audio). It pauses on pause, game over and the title screen. Toggle with the **♪ ON/OFF** button (top right) or the N key; the choice is saved in `jingleflip_music`.
