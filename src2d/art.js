@@ -265,23 +265,44 @@ function houseFx(p, x, y, t, ph) {
   for (let i = 0; i < 4; i++) { const q = (t * 0.45 + i / 4 + ph) % 1; c.globalAlpha = (1 - q) * 0.8; p.disc(x + 8 + sn(t * 2 + i) * 2 + q * 6, y - 14 - q * 20, 1.6 + q * 3, "#fff4f0"); }
   c.globalAlpha = 1;
 }
+// Positions of the cast this frame (head height), so speech bubbles can follow whoever is speaking
+const SPOTS = [];
+export const castSpots = () => SPOTS;
+// ping-pong stroll with a rest at each end: u runs -1..1, mv = 1 while walking
+function pace(t, ph, sp) {
+  const s = (((t * sp + ph * 1.7) % 6) + 6) % 6;
+  if (s < 2) return { u: s - 1, mv: 1 };
+  if (s < 3) return { u: 1, mv: 0 };
+  if (s < 5) return { u: 1 - (s - 3), mv: 1 };
+  return { u: -1, mv: 0 };
+}
 export function drawCast(p, def, t, thumb = false, cheer = 0) {
   const c = p.c, T = TEAM, kind = def.theme.kind;
-  // characters jump for joy when something big scores
-  const J = (x, ph, fn) => { if (cheer > 0.03) { c.save(); c.translate(0, -Math.abs(sn(t * 16 + ph + x)) * Math.min(1, cheer) * 3.2 * p.k); fn(); c.restore(); } else fn(); };
+  if (!thumb) SPOTS.length = 0;
+  // A: a character who strolls +-rng units around its home spot, hops for joy when something big scores, and is
+  // registered in SPOTS (rng 0 = stays put). fn(x, y) draws the sprite at the given position.
+  const A = (x, y, ph, rng, fn, sp = 0.55) => {
+    const w = rng ? pace(t, ph, sp) : { u: 0, mv: 0 };
+    const X = x + w.u * rng, Y = y - w.mv * Math.abs(sn(t * 13 + ph)) * 1.2;
+    SPOTS.push({ x: X, y: Y - 12 });
+    if (cheer > 0.03) { c.save(); c.translate(0, -Math.abs(sn(t * 16 + ph + x)) * Math.min(1, cheer) * 3.2 * p.k); fn(X, Y); c.restore(); } else fn(X, Y);
+  };
   // table-specific characters (the menu thumbnail shows them large instead, see drawMascots)
   if (thumb) { /* skipped */ } else if (kind === "workshop") {
-    J(104, 0, () => snowmanA(p, 104, 560, t, 0)); J(126, 1, () => snowmanA(p, 126, 381, t, 1.7));
-    J(22, 2, () => soldierA(p, 22, 410, t, 0)); J(186, 3, () => soldierA(p, 186, 412, t, 3.1)); J(84, 4, () => soldierA(p, 84, 392, t, 1.2));
-    J(46, 5, () => elfA(p, 46, 393, t, 0.5)); J(26, 6, () => elfA(p, 26, 938, t, 1.4)); J(182, 7, () => elfA(p, 182, 940, t, 2.6));
-    J(62, 8, () => teddyA(p, 62, 664, t, 0.4)); J(146, 9, () => horseA(p, 146, 664, t)); J(60, 10, () => teddyA(p, 58, 862, t, 2.1)); J(148, 11, () => elfA(p, 150, 864, t, 4.2));
+    A(104, 560, 0, 9, (x, y) => snowmanA(p, x, y, t, 0)); A(126, 381, 1, 7, (x, y) => snowmanA(p, x, y, t, 1.7));
+    A(22, 410, 2, 7, (x, y) => soldierA(p, x, y, t, 0)); A(186, 412, 3, 7, (x, y) => soldierA(p, x, y, t, 3.1)); A(84, 392, 4, 8, (x, y) => soldierA(p, x, y, t, 1.2));
+    A(46, 393, 5, 9, (x, y) => elfA(p, x, y, t, 0.5)); A(26, 938, 6, 8, (x, y) => elfA(p, x, y, t, 1.4)); A(182, 940, 7, 8, (x, y) => elfA(p, x, y, t, 2.6));
+    A(62, 664, 8, 6, (x, y) => teddyA(p, x, y, t, 0.4)); A(146, 664, 9, 0, (x, y) => horseA(p, x, y, t)); A(58, 862, 10, 7, (x, y) => teddyA(p, x, y, t, 2.1)); A(150, 864, 11, 9, (x, y) => elfA(p, x, y, t, 4.2));
+    A(40, 790, 12, 8, (x, y) => elfA(p, x, y, t, 3.3)); A(172, 560, 13, 8, (x, y) => soldierA(p, x, y, t, 2.2)); A(30, 990, 14, 5, (x, y) => elfA(p, x, y, t, 5.1)); A(178, 990, 15, 5, (x, y) => soldierA(p, x, y, t, 0.9));
   } else if (kind === "express") {
-    locoA(p, 104, 410, t);
-    J(44, 0, () => penguin(p, 44, 394, t, 0)); J(148, 1, () => penguin(p, 148, 396, t, 2.2)); J(28, 2, () => penguin(p, 28, 760, t, 1.1)); J(182, 3, () => penguin(p, 182, 782, t, 3.3));
-    J(62, 4, () => penguin(p, 62, 666, t, 0.7)); J(146, 5, () => penguin(p, 146, 666, t, 2.9));
+    A(104, 410, 0, 0, (x, y) => locoA(p, x, y, t));
+    A(44, 394, 0, 10, (x, y) => penguin(p, x, y, t, 0)); A(148, 396, 1, 10, (x, y) => penguin(p, x, y, t, 2.2)); A(28, 760, 2, 8, (x, y) => penguin(p, x, y, t, 1.1)); A(182, 782, 3, 8, (x, y) => penguin(p, x, y, t, 3.3));
+    A(62, 666, 4, 7, (x, y) => penguin(p, x, y, t, 0.7)); A(146, 666, 5, 7, (x, y) => penguin(p, x, y, t, 2.9));
+    A(40, 900, 6, 9, (x, y) => penguin(p, x, y, t, 4.1)); A(170, 920, 7, 9, (x, y) => penguin(p, x, y, t, 1.9)); A(30, 990, 8, 5, (x, y) => penguin(p, x, y, t, 5.2)); A(178, 990, 9, 5, (x, y) => penguin(p, x, y, t, 0.4));
   } else {
-    J(46, 0, () => cookieA(p, 46, 394, t, 0)); J(84, 1, () => cookieA(p, 84, 397, t, 1.6)); J(122, 2, () => cookieA(p, 122, 394, t, 3.2)); J(70, 3, () => cookieA(p, 70, 700, t, 0.8));
-    J(62, 4, () => cookieA(p, 62, 668, t, 2.4)); J(146, 5, () => cookieA(p, 146, 668, t, 4.4));
+    A(46, 394, 0, 9, (x, y) => cookieA(p, x, y, t, 0)); A(84, 397, 1, 7, (x, y) => cookieA(p, x, y, t, 1.6)); A(122, 394, 2, 9, (x, y) => cookieA(p, x, y, t, 3.2)); A(70, 700, 3, 8, (x, y) => cookieA(p, x, y, t, 0.8));
+    A(62, 668, 4, 6, (x, y) => cookieA(p, x, y, t, 2.4)); A(146, 668, 5, 6, (x, y) => cookieA(p, x, y, t, 4.4));
+    A(40, 900, 6, 9, (x, y) => cookieA(p, x, y, t, 5.3)); A(170, 920, 7, 9, (x, y) => cookieA(p, x, y, t, 1.1)); A(30, 990, 8, 5, (x, y) => cookieA(p, x, y, t, 2.7)); A(178, 990, 9, 5, (x, y) => cookieA(p, x, y, t, 3.8));
     houseFx(p, 60, 430, t, 0); houseFx(p, 150, 626, t, 1.3); houseFx(p, 40, 830, t, 2.1);
   }
   // Santa's sleigh and the reindeer team (every table)

@@ -1,8 +1,8 @@
 // Jingle Flip 2D sprite tables: UI glue, rendering, input and sound.
 import { Engine, PPM } from "./engine.js";
 import { TABLES, W, H, K, YF, UPPER_L, FLIPPERS, LANE_FLOOR } from "./tables.js";
-import { Pix } from "./pix.js";
-import { buildBackground, paintRamp, ballSprite, shadowSprite, bumperSprites, flipperSprites, drawCast, drawMascots, drawBackFx, drawFrontFx, TEAM, SLEIGH } from "./art.js";
+import { Pix, textWidth } from "./pix.js";
+import { buildBackground, paintRamp, ballSprite, shadowSprite, bumperSprites, flipperSprites, drawCast, drawMascots, drawBackFx, drawFrontFx, castSpots, TEAM, SLEIGH } from "./art.js";
 
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString("en-US");
@@ -99,7 +99,7 @@ const vib = n => { try { navigator.vibrate && navigator.vibrate(n); } catch (e) 
 
 // ---------- state ----------
 const G = { active: false, def: null, eng: null, art: null, paused: false, held: new Map(), pulling: false, pull: 0, popups: [], parts: [], t: 0, last: 0, raf: 0, toastT: 0, doneShown: false,
-  cam: { x: 0, y: 0, z: 1 }, punch: 0, cheer: 0, sw: 360, sh: 640, dpr: 1, z0: 1, snow: [] };
+  cam: { x: 0, y: 0, z: 1 }, punch: 0, cheer: 0, bubbles: [], idleT: 0, bumpN: 0, sw: 360, sh: 640, dpr: 1, z0: 1, snow: [] };
 let sel = "3d";
 try { const v = localStorage.getItem(SEL_KEY); if (TABLE_IDS.includes(v)) sel = v; } catch (e) {}
 
@@ -184,7 +184,7 @@ function start(id) {
   G.def = def; G.art = getArt(def.id); tid = def.id;
   const first = !G.eng || G.eng.def !== def;
   if (first) { G.eng = new Engine(def, onEvent); } else G.eng.reset();
-  G.active = true; G.paused = false; G.popups = []; G.parts = []; G.held.clear(); G.pulling = false; G.doneShown = false;
+  G.active = true; G.paused = false; G.popups = []; G.parts = []; G.bubbles = []; G.idleT = 0; G.bumpN = 0; G.held.clear(); G.pulling = false; G.doneShown = false;
   window.__jf2dActive = true;
   $("app").classList.add("mode2d");
   hideCard(); layout();
@@ -249,9 +249,108 @@ function releaseAll() {
 }
 
 const TRACKED = { multiball: "multiball_start", mission: "mission_complete", skill: "skill_shot", crossRamp: "cross_ramp", jackpot: "jackpot", whirlJackpot: "jackpot", superBumpers: "super_bumpers", tree: "tree_lit", tilt: "tilt" };
+
+// ---------- cheering crowd: speech bubbles from the table characters ----------
+const WORDS = {
+  launch: ["GOOD LUCK!", "LET'S GO!", "HERE WE GO!", "GO SANTA!"],
+  cheer: ["GO GO GO!", "YOU CAN DO IT!", "KEEP IT UP!", "NICE ONE!", "HO HO HO!", "FLIP IT!"],
+  big: ["AMAZING!", "WOOHOO!", "INCREDIBLE!", "YOU ROCK!", "WHAT A SHOT!", "HO HO HO!", "MERRY!"],
+  ramp: ["WHEEE!", "NICE SHOT!", "GO GO GO!", "SMOOTH!"],
+  pop: ["POP POP!", "BOING!", "BUMP BUMP!", "WOW!"],
+  multi: ["MULTIBALL!", "SLEIGH RIDE!", "GO WILD!", "SO MANY!"],
+  lock: ["ONE MORE!", "LOCK IT!", "ALMOST!"],
+  save: ["PHEW!", "LUCKY!", "WHEW!"],
+  drain: ["OH NO!", "NEXT BALL!", "SO CLOSE!", "AWW!", "TRY AGAIN!"],
+  tilt: ["EASY NOW!", "GENTLY!"],
+  idle: ["DON'T DROP IT!", "KEEP GOING!", "WATCH THE BALL!", "YOU'VE GOT THIS!", "GO SANTA!"],
+};
+const WORDS_THEME = {
+  express: { big: ["ALL ABOARD!", "CHOO CHOO!"], ramp: ["CHOO CHOO!"], cheer: ["TOOT TOOT!"] },
+  ginger: { big: ["SO SWEET!", "YUMMY!"], cheer: ["SWEET MOVES!"], pop: ["SPLAT!"] },
+  workshop: { big: ["TOY-RIFFIC!"], cheer: ["WORK IT!"], ramp: ["WHIZZ!"] },
+};
+const BUB_LIFE = 2.1;
+function shout(pool, n = 1) {
+  if (!G.active || G.paused || G.bubbles.length >= 4) return;
+  const list = (WORDS[pool] || []).concat((WORDS_THEME[G.def.theme.kind] || {})[pool] || []);
+  if (!list.length) return;
+  const c = G.cam, vw = viewW(), vh = viewH(), spots = castSpots();
+  const ball = G.eng.balls.find(b => b.state !== "scoop"), bx = ball ? ball.rx : W / 2, by = ball ? ball.ry : H - 100;
+  const taken = G.bubbles.map(b => spots[b.i]).filter(Boolean);
+  const cand = [];
+  spots.forEach((s, i) => {
+    if (s.y < c.y + 24 || s.y > c.y + vh - 22 || s.x < c.x + 16 || s.x > c.x + vw - 16) return;       // must be on screen
+    if (G.bubbles.some(b => b.i === i)) return;
+    if (taken.some(q => Math.abs(q.x - s.x) < 46 && Math.abs(q.y - s.y) < 26)) return;                // keep bubbles from stacking
+    cand.push({ i, k: Math.hypot(s.x - bx, (s.y - by) * 0.7) * (0.7 + Math.random() * 0.6) });
+  });
+  cand.sort((a, b) => a.k - b.k);
+  const used = new Set(), picked = [];
+  for (const q of cand) {
+    if (picked.length >= n) break;
+    if (picked.some(o => Math.abs(spots[o].x - spots[q.i].x) < 46 && Math.abs(spots[o].y - spots[q.i].y) < 26)) continue;
+    picked.push(q.i);
+  }
+  picked.forEach((i, j) => {
+    let w, tries = 0;
+    do { w = list[(Math.random() * list.length) | 0]; } while (used.has(w) && ++tries < 8);
+    used.add(w);
+    G.bubbles.push({ i, text: w, t: -j * 0.16 });
+  });
+  if (picked.length) G.idleT = 0;
+}
+function cheerOn(type, d) {
+  const r = Math.random();
+  switch (type) {
+    case "launch": shout("launch", 1); break;
+    case "bumper": if (++G.bumpN % 9 === 0) shout("pop", 1); break;
+    case "combo": if (d.n >= 3) shout("big", 1); break;
+    case "ramp": if (r < 0.55) shout("ramp", 1); break;
+    case "lock": shout("lock", 1); break;
+    case "multiball": shout("multi", 3); break;
+    case "save": shout("save", 2); break;
+    case "kickback": shout("save", 1); break;
+    case "drain": if (r < 0.8) shout("drain", 2); break;
+    case "tilt": shout("tilt", 1); break;
+    case "target": case "mover": case "scoop": if (r < 0.12) shout("cheer", 1); break;
+    case "crossRamp": case "skill": case "hotLane": case "whirlJackpot": case "jackpot": case "superBumpers": case "tree":
+    case "bank": case "lanesDone": case "starsDone": case "standup": case "mission": shout("big", 3); break;
+  }
+}
+function wrapBubble(txt) {
+  if (txt.length <= 11 || txt.indexOf(" ") < 0) return [txt];
+  let best = -1;
+  for (let i = 0; i < txt.length; i++) if (txt[i] === " " && (best < 0 || Math.abs(i - txt.length / 2) < Math.abs(best - txt.length / 2))) best = i;
+  return [txt.slice(0, best), txt.slice(best + 1)];
+}
+function drawBubbles(p, dt) {
+  const spots = castSpots(), S = 1.15;
+  for (const b of G.bubbles) {
+    b.t += dt;
+    const s = spots[b.i];
+    if (!s || b.t < 0) continue;
+    const a = b.t, fade = Math.min(1, (BUB_LIFE - a) / 0.35), pop = a < 0.18 ? 0.55 + 0.45 * (a / 0.18) + 0.25 * Math.sin((a / 0.18) * Math.PI) : 1;
+    const lines = wrapBubble(b.text), tw = Math.max(...lines.map(l => textWidth(l, S)));
+    const w = Math.ceil(tw + 7), h = Math.ceil(lines.length * 6 * S + 4 - (S > 1 ? 0 : 0));
+    const ax = s.x, ay = s.y - 3 - Math.min(3, a * 4);
+    const vx = G.cam.x, vwid = viewW(), bx = clamp(ax - w / 2, Math.max(3, vx + 3), Math.min(W - 3, vx + vwid - 3) - w), by = ay - 4 - h;
+    ctx.save(); ctx.globalAlpha = Math.max(0, fade);
+    ctx.translate(ax * K, ay * K); ctx.scale(pop, pop); ctx.translate(-ax * K, -ay * K);
+    const tx = clamp(ax, bx + 4, bx + w - 4);
+    p.rect(bx - 1, by, w + 2, h, "#3a1a10"); p.rect(bx, by - 1, w, h + 2, "#3a1a10");
+    p.tri([tx - 3.4, by + h - 0.5], [tx + 3.4, by + h - 0.5], [ax, ay], "#3a1a10");
+    p.rect(bx, by + 1, w, h - 2, "#fffaf0"); p.rect(bx + 1, by, w - 2, h, "#fffaf0");
+    p.tri([tx - 2.4, by + h - 1], [tx + 2.4, by + h - 1], [ax, ay - 1.4], "#fffaf0");
+    lines.forEach((l, j) => p.text(l, bx + w / 2, by + 2.5 + j * 6 * S, "#b3202a", S, "c"));
+    ctx.restore();
+  }
+  G.bubbles = G.bubbles.filter(b => b.t < BUB_LIFE);
+}
+
 function onEvent(type, d) {
   const e = G.eng;
   if (window.jfTrack && TRACKED[type]) jfTrack(TRACKED[type], { table: G.def.id, mission_name: type === "mission" ? d.name : undefined, jackpot_type: type === "jackpot" || type === "whirlJackpot" ? type : undefined });
+  cheerOn(type, d);
   switch (type) {
     case "bumper": SFX.bumper(); SFX.theme("bumper"); vib(8); burst(e.def.bumpers[d.i], e.superT > 0 ? 10 : 6, e.superT > 0 ? "#ffe27a" : undefined); break;
     case "combo": SFX.combo(d.n); G.cheer = Math.max(G.cheer, 0.4); if (d.n >= 3) toast(`COMBO ×${d.n}  +${fmt(d.v)}`, 1100); break;
@@ -525,6 +624,8 @@ function draw(dt) {
   for (const q of G.popups) { q.t += dt; ctx.globalAlpha = Math.max(0, 1 - q.t / 1.1); const yy = q.y - q.t * 14;
     p.text(fmt(q.v), q.x + 0.6, yy + 0.6, "#000", 1.4, "c"); p.text(fmt(q.v), q.x, yy, "#fff6c8", 1.4, "c"); }
   ctx.globalAlpha = 1; G.popups = G.popups.filter(q => q.t < 1.1);
+  drawBubbles(p, dt);
+  if (e.state === "play" && !G.paused) { G.idleT += dt; if (G.idleT > 6.5) { G.idleT = 0; shout(Math.random() < 0.5 ? "cheer" : "idle", 1); } }
 
   // ---- screen space ----
   ctx.setTransform(G.dpr, 0, 0, G.dpr, 0, 0);
