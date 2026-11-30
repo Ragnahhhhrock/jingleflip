@@ -25,7 +25,7 @@
       ".lb .r{width:22px;color:var(--red)}.lb .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
       ".lb .s{font-variant-numeric:tabular-nums}" +
       ".lb .msg{text-align:center;font-size:12px;color:#6a564a;padding:6px 0}" +
-      ".pp30{display:block;margin:10px 0 0;text-align:center}.pp30 img{height:40px;width:auto;max-width:100%}" +
+      ".pp30{margin:14px 4px 6px;text-align:center}" +
       ".lbForm{display:flex;gap:8px;margin:8px 0 4px}" +
       ".lbForm input{flex:1;min-width:0;height:44px;border-radius:999px;border:2px solid var(--pine);padding:0 14px;font:700 16px Nunito,sans-serif;color:#2B1A12;background:#fff;user-select:text;-webkit-user-select:text}" +
       ".lbForm button{height:44px;padding:0 16px;border:0;border-radius:999px;background:var(--pine);color:var(--snow);font:800 14px Nunito,sans-serif}" +
@@ -42,8 +42,12 @@
     }).join("") + "</ol>";
   }
 
-  var BADGE = '<a class="pp30" href="https://30products30days.com/?ref=badge" target="_blank" rel="noopener">' +
-    '<img src="https://30products30days.com/brand/logos/launch-badge.svg" alt="30 Products 30 Days" height="40"></a>';
+  var BADGE = '<div class="pp30"><a href="https://30products30days.com/?ref=badge" target="_blank" rel="noopener" ' +
+    'style="display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:6px 20px 6px 8px;' +
+    'background:#FFD21F;color:#0F1B3D;border:3px solid #0F1B3D;border-radius:999px;' +
+    'box-shadow:4px 4px 0 0 #0F1B3D;font:700 15px/1.2 \'DM Sans\',Arial,sans-serif;text-decoration:none">' +
+    '<img src="https://30products30days.com/brand/logos/launch-badge.svg" alt="" width="32" height="32" style="display:block">' +
+    '<span>Part of 30 Products 30 Days</span></a></div>';
 
   function box() { return document.getElementById("lbBox"); }
 
